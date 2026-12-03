@@ -182,6 +182,16 @@ describe('deleteProject / removeExamples', () => {
     expect(s.chronicle.map((c) => c.text)).toEqual(['eigener Eintrag']);
     expect(s.view).toBe('rat');
   });
+
+  it('entfernt auch Chronik-Einträge, die beim Spielen mit Beispielstädten entstanden sind', () => {
+    const ex = exampleRealm();
+    const own = project({ id: 'mine', name: 'Meins' });
+    const s = state({ projects: [...ex.projects, own], chronicle: [] });
+    deleteProject(s, ex.projects[0].id);
+    deleteProject(s, 'mine');
+    removeExamples(s);
+    expect(s.chronicle.map((c) => c.text)).toEqual(['Meins wurde aufgegeben']);
+  });
 });
 
 describe('resetRealm', () => {
