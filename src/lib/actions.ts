@@ -43,11 +43,16 @@ export function commit(s: RealmState) {
   }
 }
 
-function log(s: RealmState, text: string, cat?: CategoryKey) {
-  s.chronicle = [{ id: newId('c'), ts: Date.now(), text, cat }, ...s.chronicle].slice(
-    0,
-    CHRONICLE_LIMIT
-  );
+/** Einträge zu Beispielstädten tragen deren Markierung, damit „Beispiele entfernen“ sie mitnimmt. */
+function log(s: RealmState, text: string, p?: { cat: CategoryKey; example?: boolean }) {
+  const entry = {
+    id: newId('c'),
+    ts: Date.now(),
+    text,
+    cat: p?.cat,
+    example: p?.example || undefined,
+  };
+  s.chronicle = [entry, ...s.chronicle].slice(0, CHRONICLE_LIMIT);
 }
 
 const find = (s: RealmState, id: string) => s.projects.find((p) => p.id === id);
@@ -95,7 +100,7 @@ export function createProject(
   log(
     s,
     p.status === 'idee' ? `Späher melden eine neue Idee: ${name}` : `${name} wurde gegründet`,
-    p.cat
+    p
   );
   commit(s);
   showToast(s, p.status === 'idee' ? 'Idee im Nebel markiert' : 'Stadt gegründet');
@@ -108,10 +113,10 @@ export function setStatus(s: RealmState, id: string, status: Status) {
   const before = p.status;
   p.status = status;
   p.last = Date.now();
-  if (status === 'fertig') log(s, `${p.name} ist vollendet – ein Weltwunder!`, p.cat);
+  if (status === 'fertig') log(s, `${p.name} ist vollendet – ein Weltwunder!`, p);
   else if (status === 'aktiv' && before === 'idee')
-    log(s, `${p.name} wurde aus dem Nebel gegründet`, p.cat);
-  else log(s, `${p.name}: ${STAT[before]} → ${STAT[status]}`, p.cat);
+    log(s, `${p.name} wurde aus dem Nebel gegründet`, p);
+  else log(s, `${p.name}: ${STAT[before]} → ${STAT[status]}`, p);
   commit(s);
   if (status === 'fertig') showToast(s, 'Weltwunder vollendet!');
 }
@@ -127,10 +132,10 @@ export function toggleMilestone(s: RealmState, id: string, msId: string, done: b
   const after = level(p);
   const m = p.ms.find((x) => x.id === msId);
   if (after > before && after < 6) {
-    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${progress(p)} %)`, p.cat);
+    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${progress(p)} %)`, p);
     showToast(s, `Aufstieg: ${LEVELS[after]}!`);
   } else if (done && m) {
-    log(s, `${p.name}: „${m.t}“ erreicht`, p.cat);
+    log(s, `${p.name}: „${m.t}“ erreicht`, p);
     showToast(s, 'Meilenstein erreicht');
   }
   commit(s);
@@ -160,7 +165,7 @@ export function setManualProgress(s: RealmState, id: string, value: number) {
   p.last = Date.now();
   const after = level(p);
   if (after > before && after < 6) {
-    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${value} %)`, p.cat);
+    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${value} %)`, p);
     showToast(s, `Aufstieg: ${LEVELS[after]}!`);
   }
   commit(s);
@@ -181,7 +186,7 @@ export function deleteProject(s: RealmState, id: string) {
   const p = find(s, id);
   if (!p) return;
   s.projects = s.projects.filter((x) => x.id !== id);
-  log(s, `${p.name} wurde aufgegeben`, p.cat);
+  log(s, `${p.name} wurde aufgegeben`, p);
   commit(s);
   setView(s, 'rat');
   showToast(s, 'Stadt aufgegeben');
