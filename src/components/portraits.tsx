@@ -195,9 +195,7 @@ export function photoUrl(k: string): string | undefined {
   const name = PHOTO_NAMES[k]?.replace(/^\/+/, '');
   if (!name) return undefined;
 
-  const hit = Object.keys(PHOTOS).find(
-    (path) => path.split('/').pop()!.split('.')[0] === name
-  );
+  const hit = Object.keys(PHOTOS).find((path) => path.split('/').pop()!.split('.')[0] === name);
 
   return hit ? PHOTOS[hit] : undefined;
 }
