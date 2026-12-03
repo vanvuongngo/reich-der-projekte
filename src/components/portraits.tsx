@@ -192,12 +192,12 @@ const PHOTOS = import.meta.glob<string>('../assets/portraits/*.{webp,avif,jpg,jp
 });
 
 export function photoUrl(k: string): string | undefined {
-  const name = PHOTO_NAMES[k]?.replace(/^\/+/, '');
+  const name = PHOTO_NAMES[k];
   if (!name) return undefined;
 
   const hit = Object.keys(PHOTOS).find((path) => path.split('/').pop()!.split('.')[0] === name);
 
-  return hit ? PHOTOS[hit] : undefined;
+  return hit ? PHOTOS[hit].replace(/^\/+/, '') : undefined;
 }
 
 /**
