@@ -1,0 +1,14 @@
+# Startet die Seite im Homelab: docker compose -f deploy/compose.yaml up -d
+# Neue Version holen: docker compose -f deploy/compose.yaml pull && docker compose -f deploy/compose.yaml up -d
+services:
+  reich:
+    image: gitea.lan:3000/vvng/reich-der-projekte:latest
+    container_name: reich-der-projekte
+    restart: unless-stopped
+    ports:
+      - '8080:8080'
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
