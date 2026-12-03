@@ -58,7 +58,8 @@ Die Installer landen in `src-tauri/target/release/bundle/` (z. B. `.msi`/`.exe`,
 `.AppImage`). Gebaut wird immer für das System, auf dem der Befehl läuft.
 
 In der App läuft die Oberfläche unter `/`, auf GitHub Pages unter `/reich-der-projekte/`. Das
-erkennt `astro.config.ts` an `TAURI_ENV_PLATFORM`, das Tauri beim Starten und Bauen setzt.
+erkennt `astro.config.ts` an `TAURI_ENV_PLATFORM`, das Tauri beim Starten und Bauen setzt. Der
+Container baut mit `BASE_PATH=/` (siehe `Dockerfile`); `BASE_PATH` überschreibt `base` generell.
 
 Ein **AppImage für Linux** baut der GitHub-Workflow `Desktop AppImage`, sobald auf GitHub ein
 Release veröffentlicht wird, und hängt es an dieses Release. Von Hand: „Run workflow“ mit dem

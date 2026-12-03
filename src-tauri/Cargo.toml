@@ -1,6 +1,6 @@
 [package]
 name = "reich-der-projekte"
-version = "0.1.0"
+version = "0.2.2"
 description = "Reich der Projekte als Desktop-App"
 edition = "2024"
 rust-version = "1.92"
