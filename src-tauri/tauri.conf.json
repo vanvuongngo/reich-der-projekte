@@ -5,7 +5,7 @@
   "identifier": "lan.vvng.reichderprojekte",
   "build": {
     "frontendDist": "../dist",
-    "devUrl": "http://localhost:4321",
+    "devUrl": "http://localhost:4321/reich-der-projekte/",
     "beforeDevCommand": "pnpm dev",
     "beforeBuildCommand": "pnpm build"
   },
