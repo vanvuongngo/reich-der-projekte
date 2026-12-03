@@ -2,23 +2,23 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Reich der Projekte",
   "version": "0.1.0",
-  "identifier": "lan.vvng.reichderprojekte",
+  "identifier": "ch.devn.reich-der-projekte",
   "build": {
     "frontendDist": "../dist",
-    "devUrl": "http://localhost:4321/reich-der-projekte/",
-    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:4321/",
+    "beforeDevCommand": "astro dev",
     "beforeBuildCommand": "pnpm build"
   },
   "app": {
     "windows": [
       {
-        "title": "Reich der Projekte",
+        "title": "Reich der Projekte 2027",
         "width": 1280,
         "height": 800,
         "minWidth": 720,
         "minHeight": 600,
         "resizable": true,
-        "fullscreen": false,
+        "fullscreen": true,
         "center": true,
         "theme": "Dark",
         "backgroundColor": "#0b1724"
@@ -32,6 +32,7 @@
     "active": true,
     "targets": "all",
     "icon": [
+      "icons/icon.png",
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",

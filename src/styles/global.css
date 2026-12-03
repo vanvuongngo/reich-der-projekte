@@ -79,6 +79,35 @@ label.btn {
   text-transform: uppercase;
   cursor: help;
 }
+.repo {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+.repo:hover {
+  color: var(--gold);
+}
+.winctl {
+  display: flex;
+  gap: 4px;
+}
+.winctl button {
+  display: flex;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.winctl button:hover {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.winctl .close:hover {
+  color: #fff;
+  background: #b3262e;
+  border-color: #b3262e;
+}
 .res {
   display: flex;
   flex-wrap: wrap;

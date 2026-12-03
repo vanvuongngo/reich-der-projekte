@@ -48,13 +48,21 @@ Voraussetzungen auf dem Rechner, auf dem gebaut wird (Details: [Prerequisites](h
 - **Linux (Debian/Ubuntu):** `libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev
 libayatana-appindicator3-dev librsvg2-dev`
 
-| Befehl               | Zweck                                                            |
-| -------------------- | ---------------------------------------------------------------- |
-| `pnpm desktop`       | App im Entwicklungsmodus starten (mit `pnpm dev` im Hintergrund) |
-| `pnpm desktop.build` | Installer für das aktuelle System bauen                          |
+| Befehl               | Zweck                                                                |
+| -------------------- | -------------------------------------------------------------------- |
+| `pnpm desktop`       | App im Entwicklungsmodus starten (mit `astro dev` im Hintergrund)    |
+| `pnpm desktop.build` | Installer für das aktuelle System bauen                              |
+| `pnpm desktop.icon`  | Linux: `.desktop`-Datei anlegen, damit die Taskleiste das Icon zeigt |
 
 Die Installer landen in `src-tauri/target/release/bundle/` (z. B. `.msi`/`.exe`, `.dmg`, `.deb`,
 `.AppImage`). Gebaut wird immer für das System, auf dem der Befehl läuft.
+
+In der App läuft die Oberfläche unter `/`, auf GitHub Pages unter `/reich-der-projekte/`. Das
+erkennt `astro.config.ts` an `TAURI_ENV_PLATFORM`, das Tauri beim Starten und Bauen setzt.
+
+Ein **AppImage für Linux** baut der GitHub-Workflow `Desktop AppImage`, sobald auf GitHub ein
+Release veröffentlicht wird, und hängt es an dieses Release. Von Hand: „Run workflow“ mit dem
+Release-Tag.
 
 Die Daten liegen in der App im `localStorage` ihrer WebView, getrennt von den Daten im Browser.
 Übertragen lässt sich ein Reich mit Exportieren/Importieren.
