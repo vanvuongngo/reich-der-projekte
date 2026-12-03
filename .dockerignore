@@ -1,0 +1,10 @@
+node_modules
+dist
+.astro
+.git
+.github
+.vscode
+deploy/compose.yaml
+*.log
+.env*
+src-tauri
