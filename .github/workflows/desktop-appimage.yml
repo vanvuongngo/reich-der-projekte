@@ -1,0 +1,63 @@
+name: Desktop AppImage
+
+# Baut die Tauri-Desktop-App für Linux als AppImage und hängt sie an das GitHub-Release.
+# Läuft, sobald ein Release veröffentlicht wird; von Hand mit Angabe des Release-Tags.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag, an das das AppImage angehängt wird (z. B. v0.2.0)'
+        required: true
+
+permissions:
+  contents: write # Datei an das Release hängen
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  appimage:
+    # Nur auf GitHub: der Gitea-Runner im Homelab hat keine Rust-/WebKit-Umgebung.
+    if: ${{ github.server_url == 'https://github.com' }}
+    # Das AppImage braucht mindestens die glibc des Build-Systems (Ubuntu 26.04).
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev build-essential file patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      # beforeBuildCommand (pnpm build) läuft mit TAURI_ENV_PLATFORM, base ist dann /.
+      - name: Build AppImage
+        run: pnpm tauri build --bundles appimage
+
+      # --clobber: ein erneuter Lauf ersetzt das AppImage im Release.
+      - name: Attach AppImage to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release upload "$TAG" src-tauri/target/release/bundle/appimage/*.AppImage --clobber

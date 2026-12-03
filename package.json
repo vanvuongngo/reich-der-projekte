@@ -2,7 +2,7 @@
   "name": "reich-der-projekte",
   "type": "module",
   "private": true,
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "astro": "astro",
     "sync": "astro sync",
@@ -20,16 +20,19 @@
     "test.watch": "vitest",
     "tauri": "tauri",
     "desktop": "tauri dev",
-    "desktop.build": "tauri build"
+    "desktop.build": "tauri build",
+    "desktop.icon": "node scripts/desktop-entry.mjs"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",
     "@qwik.dev/astro": "1.2.0",
     "@qwik.dev/core": "2.0.0-rc.5",
+    "@tauri-apps/api": "^2.13.0",
     "astro": "7.4.13"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",
+    "@types/node": "^26.6.11",
     "@typescript-eslint/eslint-plugin": "^7.18.0",
     "@typescript-eslint/parser": "^7.18.0",
     "eslint": "^8.57.1",
