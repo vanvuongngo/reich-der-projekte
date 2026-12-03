@@ -202,12 +202,11 @@ export function photoUrl(k: string): string | undefined {
   const url = PHOTOS[hit];
   const base = import.meta.env.BASE_URL;
 
-  // Absolute URLs und bereits korrekt präfixierte URLs nicht verändern.
-  if (/^https?:\/\//.test(url) || url.startsWith(base)) {
-    return url;
-  }
+  // Bereits mit Base Path versehene URLs nicht doppelt verändern.
+  if (url.startsWith(base)) return url;
 
-  return `${base.replace(/\/?$/, '/')}${url.replace(/^\/+/, '')}`;
+  // Führenden Slash entfernen und Base Path ergänzen.
+  return `${base}${url.replace(/^\/+/, '')}`;
 }
 
 /**
