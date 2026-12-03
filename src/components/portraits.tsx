@@ -185,7 +185,7 @@ const PHOTO_NAMES: Record<string, string> = {
  * Eigene Bilder aus src/assets/portraits/. Vite bindet nur vorhandene Dateien ein
  * und hängt einen Hash an den Namen (lange cachebar).
  */
-const PHOTOS = import.meta.glob<string>('../assets/portraits/*.{webp,avif,jpg,jpeg,png}', {
+const PHOTOS = import.meta.glob<string>('${import.meta.env.BASE_URL}/assets/portraits/*.{webp,avif,jpg,jpeg,png}', {
   eager: true,
   query: '?url',
   import: 'default',
