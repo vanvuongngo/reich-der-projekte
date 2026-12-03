@@ -195,18 +195,11 @@ export function photoUrl(k: string): string | undefined {
   const name = PHOTO_NAMES[k];
   if (!name) return undefined;
 
-  const hit = Object.keys(PHOTOS).find((path) => path.split('/').pop()!.split('.')[0] === name);
+  const hit = Object.keys(PHOTOS).find(
+    (path) => path.split('/').pop()!.split('.')[0] === name
+  );
 
-  if (!hit) return undefined;
-
-  const url = PHOTOS[hit];
-  const base = import.meta.env.BASE_URL;
-
-  // Bereits mit Base Path versehene URLs nicht doppelt verändern.
-  if (url.startsWith(base)) return url;
-
-  // Führenden Slash entfernen und Base Path ergänzen.
-  return `${base}${url.replace(/^\/+/, '')}`;
+  return hit ? PHOTOS[hit] : undefined;
 }
 
 /**
