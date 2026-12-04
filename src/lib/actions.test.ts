@@ -15,8 +15,10 @@ import {
   syncAll,
   syncProject,
   linkRepo,
+  mergeInto,
   toggleMilestone,
   unlinkRepo,
+  updateFields,
 } from './actions';
 import { exampleRealm } from './storage';
 import { ms, project } from './test-utils';
@@ -37,6 +39,7 @@ function state(p: Partial<RealmState> = {}): RealmState {
     pendingImport: null,
     syncing: [],
     ...p,
+    deleted: p.deleted ?? {},
   };
 }
 
@@ -375,7 +378,9 @@ describe('Repo-Abgleich', () => {
     const s = state({ projects: [p] });
     unlinkRepo(s, 'p');
     expect(s.projects[0].repo).toBeUndefined();
-    expect(s.projects[0].ms).toEqual([{ id: 'a', t: 'A', done: true, doneAt: 5 }]);
+    expect(s.projects[0].ms).toEqual([
+      { id: 'a', t: 'A', done: true, doneAt: 5, at: expect.any(Number) },
+    ]);
   });
 
   it('meldet Fehler beim manuellen Abgleich und lässt die Stadt unverändert', async () => {
@@ -498,5 +503,66 @@ describe('Gründen mit Repo', () => {
       ok: false,
       error: expect.stringContaining('nicht gefunden'),
     });
+  });
+});
+
+describe('Vermerke für den Abgleich zwischen Geräten', () => {
+  it('merkt sich gelöschte Städte, Meilensteine und Beispiele', () => {
+    const ex = exampleRealm();
+    const s = state({
+      projects: [...ex.projects, project({ id: 'p', ms: ms(2, 0) })],
+      chronicle: ex.chronicle,
+    });
+    removeMilestone(s, 'p', 'm1');
+    deleteProject(s, 'p');
+    removeExamples(s);
+    expect(Object.keys(s.deleted)).toEqual(
+      expect.arrayContaining(['m1', 'p', 'ex1', 'ex7', 'exc1', 'exc3'])
+    );
+  });
+
+  it('Zurücksetzen vermerkt alle Städte und die Chronik', () => {
+    const s = state({
+      projects: [project({ id: 'p' })],
+      chronicle: [{ id: 'c', ts: 1, text: 'x' }],
+    });
+    resetRealm(s);
+    expect(Object.keys(s.deleted).sort()).toEqual(['c', 'p']);
+  });
+
+  it('stempelt geänderte Felder und Meilensteine', () => {
+    const s = state({ projects: [project({ id: 'p', ms: ms(1, 0) })] });
+    updateFields(s, 'p', { note: 'neu' });
+    setStatus(s, 'p', 'pausiert');
+    toggleMilestone(s, 'p', 'm0', true);
+    addMilestone(s, 'p', 'Noch einer');
+    const p = s.projects[0];
+    expect(Object.keys(p.stamps ?? {}).sort()).toEqual(['ms', 'note', 'status']);
+    expect(p.ms.every((m) => m.at != null)).toBe(true);
+  });
+});
+
+describe('mergeInto', () => {
+  it('übernimmt neue Städte und Löschungen vom anderen Gerät', () => {
+    const s = state({
+      projects: [project({ id: 'a', q: 0, r: 0 }), project({ id: 'b', q: 4, r: 2 })],
+    });
+    const msg = mergeInto(s, {
+      version: 1,
+      projects: [project({ id: 'c', name: 'Vom Handy' })],
+      chronicle: [{ id: 'c1', ts: 5, text: 'Vom Handy wurde gegründet' }],
+      deleted: { b: Date.now() },
+    });
+    expect(msg).toBe('1 Stadt neu, 1 entfernt');
+    expect(s.projects.map((p) => p.id).sort()).toEqual(['a', 'c']);
+    expect(s.chronicle.map((c) => c.id)).toEqual(['c1']);
+    expect(s.deleted.b).toBeDefined();
+    expect(JSON.parse(saved!).deleted.b).toBeDefined();
+  });
+
+  it('verlässt eine Stadt, die es nicht mehr gibt', () => {
+    const s = state({ projects: [project({ id: 'a', q: 0, r: 0 })], view: 'stadt', sel: 'a' });
+    mergeInto(s, { version: 1, projects: [], chronicle: [], deleted: { a: Date.now() } });
+    expect(s.view).toBe('rat');
   });
 });

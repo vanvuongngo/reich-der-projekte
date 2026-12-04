@@ -31,8 +31,88 @@ pnpm dev
 
 Alles wird im `localStorage` des Browsers gespeichert (`reich-der-projekte:v1`). Beim ersten Start
 erscheinen markierte Beispielstädte, die sich mit einem Klick entfernen lassen. Über
-**Exportieren**/**Importieren** unten auf der Seite sicherst du dein Reich als JSON-Datei oder
-überträgst es auf ein anderes Gerät.
+**Exportieren**/**Importieren** unten auf der Seite sicherst du dein Reich als JSON-Datei. Beim
+Importieren wählst du: **Zusammenführen** (Neues aus der Datei kommt dazu, deine Städte bleiben)
+oder **Ersetzen**.
+
+## Mit anderen Geräten abgleichen
+
+**Mit Gerät abgleichen** verbindet zwei Geräte direkt miteinander (WebRTC), ohne Server
+dazwischen. Das klappt im Browser, als installierte Web-App und in der Desktop-App, auch zwischen
+diesen.
+
+1. Gerät 1: **Mit Gerät abgleichen** → **Dieses Gerät beginnt**. Es zeigt einen QR-Code und
+   denselben Inhalt als Link.
+2. Gerät 2: den QR-Code mit der **Kamera-App** scannen und den Link öffnen. Die App startet und
+   erzeugt sofort eine Antwort, ebenfalls als QR-Code und Link.
+3. Gerät 1: die Antwort scannen oder den Link öffnen. Die Geräte verbinden sich und gleichen ab.
+
+Statt zu scannen lässt sich jeder Link auch **kopieren** oder **teilen** und auf dem anderen Gerät
+antippen (Messenger, Mail an sich selbst) oder dort in den Dialog einfügen. So geht es auch mit
+Geräten ohne Kamera. Öffnet der Link einen neuen Tab, übergibt der die Antwort an den Tab, in dem
+die Kopplung begonnen hat. Codes und Links gelten nur für diese eine Verbindung.
+
+Der Link führt zu der Adresse, unter der Gerät 1 die App geöffnet hat. Nutzt das andere Gerät
+eine andere Adresse (etwa GitHub Pages statt Homelab), landet der Abgleich in dessen Daten zu
+dieser Adresse. Am besten nutzen beide Geräte dieselbe Adresse. In der Desktop-App und unter
+`localhost` (etwa mit `pnpm dev`) kennt die App keine Adresse, die andere Geräte erreichen. Dort
+lässt sich im Dialog unter **Adresse der App für andere Geräte** angeben, wo sie die App öffnen
+(etwa `http://192.168.x.y:8080/`), dann wird der QR-Code ein Link dorthin. Ohne Angabe enthält er
+nur den Code. Die Antwort vom anderen Gerät kommt in diesem Fall per Einfügen oder **Mit Kamera
+scannen** zurück, denn ein Link öffnet sich unter der anderen Adresse und erreicht den Tab unter
+`localhost` nicht.
+
+Lädt der Handy-Browser die Seite neu, während man in einer anderen App ist (Handys tun das, um
+Speicher zu sparen), geht die Verbindung verloren. Die App erkennt das und sagt Bescheid. Mit
+Kamera-App und Link muss man in der Regel nicht zurückwechseln.
+
+Beim Abgleich werden beide Reiche zusammengeführt, beide Geräte haben danach denselben Stand:
+
+- Städte, Meilensteine und Chronik-Einträge, die es nur auf einem Gerät gibt, kommen dazu.
+- Was auf einem Gerät gelöscht wurde, verschwindet auch auf dem anderen. Die Lösch-Vermerke
+  bleiben 400 Tage gespeichert. Ein Gerät, das länger nicht abgeglichen hat, bringt Gelöschtes
+  unter Umständen zurück. Das gilt auch für Löschungen von vor diesem Update und für alte
+  Export-Dateien, die zusammengeführt werden.
+- Wurde dieselbe Stadt auf beiden Geräten geändert, gewinnt pro Feld (Name, Kategorie, Status,
+  Notiz, Fortschritt, Repo) und pro Meilenstein die jüngere Änderung. Grundlage ist die Uhr des
+  jeweiligen Geräts.
+- Landen zwei Städte auf demselben Feld, bleibt die ältere und die jüngere zieht um.
+
+Weil bei Änderungen die Uhrzeit entscheidet, prüfen beide Geräte vor dem Abgleich:
+
+- **Uhren vergleichen:** Jedes Gerät schickt seine Uhrzeit mit. Weichen die Uhren um mehr als
+  2 Minuten ab, lehnen beide ab und übernehmen nichts. Abhilfe: auf beiden Geräten die Uhrzeit
+  automatisch stellen lassen.
+- **Zeitangaben aus der Zukunft:** Enthalten die Daten des anderen Geräts Zeitstempel, die mehr
+  als 2 Minuten nach der eigenen Uhrzeit liegen, wird der Abgleich ebenfalls abgelehnt. Solche
+  Daten stammen von einer früher vorgehenden Uhr oder wurden verändert und würden sonst jede
+  spätere echte Änderung überstimmen. Dieselbe Prüfung gilt beim Importieren einer Datei.
+
+Erst wenn beide Seiten die Daten der anderen geprüft und bestätigt haben, führen sie zusammen.
+
+Diese Prüfungen schützen vor falschen Uhren und vor Zeitstempeln, mit denen sich ein Gerät
+Vorrang verschaffen will. Sie schützen nicht davor, dass ein Gerät mit richtiger Uhr absichtlich
+falsche Inhalte schickt, etwa Lösch-Vermerke für alle Städte. Koppel daher nur deine eigenen
+Geräte. Wer den Code nicht hat, kann sich nicht verbinden.
+
+Damit sich Geräte in **verschiedenen Netzen** finden, fragt der Browser einen öffentlichen
+STUN-Server (Cloudflare, Google) nach seiner eigenen Adresse im Internet. Inhalte laufen nie
+darüber, die Verbindung zwischen den Geräten ist verschlüsselt. Wer das nicht möchte, setzt im
+Dialog **Nur im eigenen Netz verbinden**. Dann müssen beide Geräte im selben Netz sein. Einen
+Relay-Server (TURN) gibt es nicht: In Netzen, die direkte Verbindungen sperren (manche Firmennetze
+oder Mobilfunkanbieter), klappt der Abgleich nur, wenn beide Geräte ins selbe WLAN gehen.
+
+Wo der Browser es erlaubt, scannt **Mit Kamera scannen** den Code auch direkt in der Seite.
+
+**HTTPS:** Live-Kamerabild, Zwischenablage und Teilen erlauben Browser nur über HTTPS oder auf
+`localhost`. Über HTTP (etwa `http://192.168.x.y:4321` oder der Container ohne TLS) fehlen deshalb
+**Mit Kamera scannen** und „Teilen“; Kopieren nutzt dann einen älteren Weg, der meist noch geht.
+Scannen mit der Kamera-App und Öffnen des Links funktioniert immer. GitHub Pages läuft über HTTPS. Im Homelab hilft ein
+Reverse-Proxy mit TLS vor dem Container (z. B. Caddy oder Traefik). Der Abgleich selbst (WebRTC)
+geht auch über HTTP.
+
+Den QR-Code liest der Browser selbst, wo er das kann (Chrome auf Android und macOS), sonst
+[jsQR](https://github.com/cozmo/jsQR). Gezeichnet wird er mit [uqr](https://github.com/unjs/uqr).
 
 ## Repos verknüpfen (GitHub und Gitea)
 
@@ -106,7 +186,11 @@ Release veröffentlicht wird, und hängt es an dieses Release. Von Hand: „Run 
 Release-Tag.
 
 Die Daten liegen in der App im `localStorage` ihrer WebView, getrennt von den Daten im Browser.
-Übertragen lässt sich ein Reich mit Exportieren/Importieren.
+Übertragen lässt sich ein Reich mit **Mit Gerät abgleichen** oder Exportieren/Importieren.
+
+Unter Linux schaltet die App in WebKitGTK WebRTC und die Kamera ein (`src-tauri/src/lib.rs`), das
+braucht WebKitGTK ab 2.38 mit WebRTC-Unterstützung. Unter macOS fragt das System beim ersten
+Scannen nach der Kamera (Text dafür in `src-tauri/Info.plist`).
 
 ## Eigene Porträts
 
@@ -124,9 +208,12 @@ src/
     game.ts     Stufen, Unruhe, Berater
     actions.ts  Zustandsänderungen + Chronik + Speichern
     storage.ts  localStorage, Import/Export, Beispieldaten
+    merge.ts    Zwei Stände eines Reichs zusammenführen
+    pairing.ts  Kopplungs-Codes (QR/Text) und Übertragungsformat
+    peer.ts     Direkte Verbindung zwischen Geräten (WebRTC)
     repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen
     sync.ts     Meilensteine mit dem Repo abgleichen
-  components/   Qwik-Komponenten (eine Insel: reich.tsx)
+  components/   Qwik-Komponenten (eine Insel: reich.tsx; Abgleich: pairing.tsx, qr.tsx)
   layouts/      Astro-Layout
   pages/        index.astro
 ```

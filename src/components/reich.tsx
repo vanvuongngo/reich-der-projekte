@@ -1,8 +1,18 @@
 import { component$, useStore, useVisibleTask$ } from '@qwik.dev/core';
 
 import type { RealmState } from '../lib/actions';
-import { commit, resetRealm, setView, showToast, syncAll } from '../lib/actions';
+import {
+  commit,
+  mergeInto,
+  realmOf,
+  resetRealm,
+  setView,
+  showToast,
+  syncAll,
+} from '../lib/actions';
 import { exampleRealm, loadRealm, parseRealm } from '../lib/storage';
+import { futureMessage, futureStamp } from '../lib/merge';
+import { Pairing } from './pairing';
 import { RealmMap } from './realm-map';
 import { SidePanel } from './side-panel';
 import { Legend, TopBar } from './top-bar';
@@ -23,6 +33,7 @@ export const Reich = component$(() => {
     toastSeq: 0,
     pendingImport: null,
     syncing: [],
+    deleted: {},
   });
 
   // localStorage gibt es nur im Browser, daher erst nach dem Laden lesen.
@@ -32,6 +43,7 @@ export const Reich = component$(() => {
     const realm = saved ?? exampleRealm();
     state.projects = realm.projects;
     state.chronicle = realm.chronicle;
+    state.deleted = realm.deleted ?? {};
     state.loaded = true;
     if (!saved) commit(state);
     // Verknüpfte Repos im Hintergrund abgleichen, die Karte steht schon.
@@ -70,27 +82,18 @@ export const Reich = component$(() => {
 
       <footer class="foot">
         <span class="muted">
-          Gespeichert nur in diesem Browser. Sichere dein Reich regelmäßig als Datei.
+          Gespeichert nur in diesem Browser. Gleiche mit deinen anderen Geräten ab oder sichere dein
+          Reich als Datei.
         </span>
         <span class="row">
+          <Pairing state={state} />
           <button
             class="btn ghost sm"
             type="button"
             onClick$={() => {
-              const blob = new Blob(
-                [
-                  JSON.stringify(
-                    {
-                      version: 1,
-                      projects: state.projects,
-                      chronicle: state.chronicle,
-                    },
-                    null,
-                    2
-                  ),
-                ],
-                { type: 'application/json' }
-              );
+              const blob = new Blob([JSON.stringify(realmOf(state), null, 2)], {
+                type: 'application/json',
+              });
               const a = document.createElement('a');
               a.href = URL.createObjectURL(blob);
               a.download = `reich-der-projekte-${new Date().toISOString().slice(0, 10)}.json`;
@@ -113,13 +116,19 @@ export const Reich = component$(() => {
               el.value = '';
               if (!file) return;
               const text = await file.text();
+              let where: string | null;
               try {
-                parseRealm(text);
-                state.pendingImport = text;
-                state.confirmReset = false;
+                where = futureStamp(parseRealm(text));
               } catch {
                 showToast(state, 'Die Datei ist kein gültiger Export des Reichs.');
+                return;
               }
+              if (where) {
+                showToast(state, futureMessage(where, 'Die Datei'));
+                return;
+              }
+              state.pendingImport = text;
+              state.confirmReset = false;
             }}
           />
           <button
@@ -159,9 +168,22 @@ export const Reich = component$(() => {
         {state.pendingImport && (
           <div class="banner wide">
             <span>
-              Der Import ersetzt deine {state.projects.length} aktuellen Städte und die Chronik.
+              <b>Zusammenführen</b> übernimmt Neues aus der Datei und behält deine Städte.{' '}
+              <b>Ersetzen</b> verwirft deine {state.projects.length} aktuellen Städte und die
+              Chronik.
             </span>
             <span class="row">
+              <button
+                class="btn sm"
+                type="button"
+                onClick$={() => {
+                  const summary = mergeInto(state, parseRealm(state.pendingImport!));
+                  showToast(state, `Zusammengeführt: ${summary}`);
+                  void syncAll(state);
+                }}
+              >
+                Zusammenführen
+              </button>
               <button
                 class="btn danger sm"
                 type="button"
@@ -169,6 +191,7 @@ export const Reich = component$(() => {
                   const realm = parseRealm(state.pendingImport!);
                   state.projects = realm.projects;
                   state.chronicle = realm.chronicle;
+                  state.deleted = realm.deleted ?? {};
                   state.pendingImport = null;
                   setView(state, 'rat');
                   commit(state);

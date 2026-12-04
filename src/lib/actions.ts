@@ -1,9 +1,17 @@
 /** Änderungen am Reich. Jede Aktion verändert den Zustand, schreibt die Chronik und speichert. */
-import type { CategoryKey, Project, RepoLink, Status, View } from './types';
+import type { CategoryKey, Milestone, Project, Realm, RepoLink, Status, View } from './types';
 import { LEVELS, STAT, level, progress } from './game';
 import { placeCity } from './hex';
 import { KIND_NAME, RepoError, fetchRepo, parseRepoUrl, repoLabel } from './repo';
 import type { RemoteRepo } from './repo';
+import {
+  CHRONICLE_LIMIT,
+  describeSummary,
+  mergeRealm,
+  mergeSummary,
+  tombstone,
+  touch,
+} from './merge';
 import { newId, saveRealm } from './storage';
 import { mergeMilestones, repoFirst, unlinkMilestones } from './sync';
 
@@ -24,24 +32,36 @@ export interface RealmState {
   pendingImport: string | null;
   /** Städte, deren Repo gerade abgeglichen wird. */
   syncing: string[];
+  /** Gelöschte IDs mit Zeitpunkt, für den Abgleich zwischen Geräten. */
+  deleted: Record<string, number>;
 }
 
-const CHRONICLE_LIMIT = 200;
+/** Der speicherbare Teil des Zustands, als einfache Daten ohne Store-Proxys. */
+export function realmOf(s: RealmState): Realm {
+  return JSON.parse(
+    JSON.stringify({
+      version: 1,
+      projects: s.projects,
+      chronicle: s.chronicle.slice(0, CHRONICLE_LIMIT),
+      deleted: s.deleted,
+    })
+  );
+}
 
 export function showToast(s: RealmState, msg: string) {
   s.toast = msg;
   const seq = ++s.toastSeq;
-  setTimeout(() => {
-    if (s.toastSeq === seq) s.toast = '';
-  }, 2600);
+  // Lange Meldungen bleiben länger stehen, damit man sie lesen kann.
+  setTimeout(
+    () => {
+      if (s.toastSeq === seq) s.toast = '';
+    },
+    Math.max(2600, msg.length * 60)
+  );
 }
 
 export function commit(s: RealmState) {
-  const ok = saveRealm({
-    version: 1,
-    projects: s.projects,
-    chronicle: s.chronicle.slice(0, CHRONICLE_LIMIT),
-  });
+  const ok = saveRealm(realmOf(s));
   if (!ok && s.storageOk) {
     s.storageOk = false;
     showToast(s, 'Speichern im Browser ist blockiert. Exportiere deine Daten als Datei.');
@@ -157,6 +177,7 @@ export function setStatus(s: RealmState, id: string, status: Status) {
   const before = p.status;
   p.status = status;
   p.last = Date.now();
+  touch(p, ['status'], p.last);
   if (status === 'fertig') log(s, `${p.name} ist vollendet – ein Weltwunder!`, p);
   else if (status === 'aktiv' && before === 'idee')
     log(s, `${p.name} wurde aus dem Nebel gegründet`, p);
@@ -171,7 +192,7 @@ export function toggleMilestone(s: RealmState, id: string, msId: string, done: b
   if (!p || p.ms.some((m) => m.id === msId && m.remote != null)) return;
   const before = level(p);
   p.ms = p.ms.map((m) =>
-    m.id === msId ? { ...m, done, doneAt: done ? Date.now() : null } : { ...m }
+    m.id === msId ? { ...m, done, doneAt: done ? Date.now() : null, at: Date.now() } : { ...m }
   );
   p.last = Date.now();
   const after = level(p);
@@ -190,8 +211,9 @@ export function addMilestone(s: RealmState, id: string, text: string) {
   const p = find(s, id);
   const t = text.trim();
   if (!p || !t) return;
-  p.ms = [...p.ms, { id: newId('m'), t, done: false }];
   p.last = Date.now();
+  p.ms = [...p.ms, { id: newId('m'), t, done: false, at: p.last }];
+  touch(p, ['ms'], p.last);
   commit(s);
 }
 
@@ -199,6 +221,8 @@ export function removeMilestone(s: RealmState, id: string, msId: string) {
   const p = find(s, id);
   if (!p || p.ms.some((m) => m.id === msId && m.remote != null)) return;
   p.ms = p.ms.filter((m) => m.id !== msId);
+  tombstone(s.deleted, [msId]);
+  touch(p, ['ms']);
   commit(s);
 }
 
@@ -208,6 +232,7 @@ export function setManualProgress(s: RealmState, id: string, value: number) {
   const before = level(p);
   p.progress = value;
   p.last = Date.now();
+  touch(p, ['progress'], p.last);
   const after = level(p);
   if (after > before && after < 6) {
     log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${value} %)`, p);
@@ -224,6 +249,7 @@ export function updateFields(
   const p = find(s, id);
   if (!p) return;
   Object.assign(p, patch);
+  touch(p, Object.keys(patch) as (keyof typeof patch)[]);
   commit(s);
 }
 
@@ -231,6 +257,7 @@ export function deleteProject(s: RealmState, id: string) {
   const p = find(s, id);
   if (!p) return;
   s.projects = s.projects.filter((x) => x.id !== id);
+  tombstone(s.deleted, [id]);
   log(s, `${p.name} wurde aufgegeben`, p);
   commit(s);
   setView(s, 'rat');
@@ -238,6 +265,10 @@ export function deleteProject(s: RealmState, id: string) {
 }
 
 export function removeExamples(s: RealmState) {
+  tombstone(s.deleted, [
+    ...s.projects.filter((p) => p.example).map((p) => p.id),
+    ...s.chronicle.filter((c) => c.example).map((c) => c.id),
+  ]);
   s.projects = s.projects.filter((p) => !p.example);
   s.chronicle = s.chronicle.filter((c) => !c.example);
   s.confirmEx = false;
@@ -249,6 +280,7 @@ export function removeExamples(s: RealmState) {
 /** Löscht alle Städte und die ganze Chronik. Die Oberfläche fragt vorher nach. */
 export function resetRealm(s: RealmState) {
   const n = s.projects.length;
+  tombstone(s.deleted, [...s.projects.map((p) => p.id), ...s.chronicle.map((c) => c.id)]);
   s.projects = [];
   s.chronicle = [];
   s.confirmReset = false;
@@ -277,6 +309,7 @@ export async function linkRepo(s: RealmState, id: string, input: string, fetchFn
     return;
   }
   p.repo = where;
+  touch(p, ['repo']);
   commit(s);
   await syncProject(s, id, { fetchFn, manual: true });
 }
@@ -286,8 +319,10 @@ export function unlinkRepo(s: RealmState, id: string) {
   const p = find(s, id);
   if (!p?.repo) return;
   const label = repoLabel(p.repo);
+  const now = Date.now();
   p.repo = undefined;
-  p.ms = unlinkMilestones(p.ms);
+  p.ms = unlinkMilestones(p.ms).map((m) => ({ ...m, at: now }));
+  touch(p, ['repo', 'ms'], now);
   log(s, `${p.name} ist nicht mehr mit ${label} verbunden`, p);
   commit(s);
   showToast(s, 'Verknüpfung gelöst');
@@ -348,6 +383,17 @@ export async function syncProject(
   return null;
 }
 
+/** Setzt `at` bei Meilensteinen, die neu sind oder sich gegenüber vorher geändert haben. */
+function stampChanged(before: Milestone[], after: Milestone[], now: number): Milestone[] {
+  const old = new Map(before.map((m) => [m.id, m]));
+  const strip = ({ at: _at, ...m }: Milestone) => JSON.stringify(m);
+  return after.map((m) => {
+    const o = old.get(m.id);
+    if (o && strip(o) === strip(m)) return o.at == null ? m : { ...m, at: o.at };
+    return { ...m, at: now };
+  });
+}
+
 /** Überträgt abgerufene Repo-Daten auf eine verknüpfte Stadt und schreibt die Chronik. */
 function applyRemote(s: RealmState, p: Project, remote: RemoteRepo, now: number) {
   const r = p.repo!;
@@ -355,7 +401,16 @@ function applyRemote(s: RealmState, p: Project, remote: RemoteRepo, now: number)
   const wasArchived = r.archived === true;
   const before = level(p);
   const merged = mergeMilestones(p.ms, remote.milestones, () => newId('m'));
-  p.ms = merged.ms;
+  const kept = new Set(merged.ms.map((m) => m.id));
+  // Im Repo gelöschte Meilensteine sollen auch auf anderen Geräten verschwinden.
+  tombstone(
+    s.deleted,
+    p.ms.filter((m) => !kept.has(m.id)).map((m) => m.id),
+    now
+  );
+  if (merged.added || merged.removed) touch(p, ['ms'], now);
+  p.ms = stampChanged(p.ms, merged.ms, now);
+  touch(p, ['repo'], now);
   p.repo = {
     ...r,
     syncedAt: now,
@@ -387,6 +442,7 @@ function applyRemote(s: RealmState, p: Project, remote: RemoteRepo, now: number)
   }
   if (remote.archived && !wasArchived && p.status !== 'fertig') {
     p.status = 'fertig';
+    touch(p, ['status'], now);
     log(s, `${p.name} ist vollendet – ${label} wurde archiviert. Ein Weltwunder!`, p);
   }
   return { merged, first, before, after };
@@ -425,4 +481,20 @@ export async function checkRepo(input: string, fetchFn?: Fetch): Promise<RepoChe
       error: e instanceof RepoError ? e.message : `${repoLabel(where)} ließ sich nicht lesen.`,
     };
   }
+}
+
+/**
+ * Führt ein Reich von einem anderen Gerät oder aus einer Datei mit dem eigenen zusammen.
+ * Liefert eine kurze Beschreibung, was sich geändert hat.
+ */
+export function mergeInto(s: RealmState, other: Realm, now = Date.now()): string {
+  const before = realmOf(s);
+  const merged = mergeRealm(before, other, now);
+  s.projects = merged.projects;
+  s.chronicle = merged.chronicle;
+  s.deleted = merged.deleted ?? {};
+  s.pendingImport = null;
+  if (s.sel && !find(s, s.sel)) setView(s, 'rat');
+  commit(s);
+  return describeSummary(mergeSummary(before, merged));
 }
