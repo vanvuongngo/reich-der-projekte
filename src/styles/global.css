@@ -498,6 +498,93 @@ textarea.inp {
   height: 17px;
   accent-color: var(--gold);
 }
+.ms-meta {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ms li.linked input[type='checkbox'] {
+  /* Im Repo gepflegt: sichtbar, aber nicht anklickbar. */
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+.hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+.hint.bad {
+  color: var(--bad);
+}
+.repo-found {
+  background: var(--panel2);
+  border-radius: 5px;
+  padding: 7px 9px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.repo-found p {
+  margin: 0;
+}
+.found-ms {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+.found-ms li {
+  overflow-wrap: anywhere;
+}
+.found-ms li.done {
+  color: var(--muted);
+}
+.opts {
+  border: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.opts label {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.opts input {
+  margin-top: 3px;
+  accent-color: var(--gold);
+}
+.opts small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.repo {
+  display: grid;
+  gap: 2px;
+  background: var(--panel2);
+  border-radius: 5px;
+  padding: 7px 9px;
+}
+.repo a,
+.repo b {
+  color: var(--gold);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.repo small {
+  font-size: 12px;
+  color: var(--muted);
+}
 .x {
   background: none;
   border: 0;

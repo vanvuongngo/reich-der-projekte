@@ -1,8 +1,9 @@
-import { component$, useSignal, useVisibleTask$ } from '@qwik.dev/core';
+import { $, component$, useSignal, useVisibleTask$ } from '@qwik.dev/core';
 
-import type { RealmState } from '../lib/actions';
+import type { RealmState, RepoCheck } from '../lib/actions';
 import {
   addMilestone,
+  checkRepo,
   createProject,
   deleteProject,
   removeMilestone,
@@ -10,12 +11,16 @@ import {
   setManualProgress,
   setStatus,
   setView,
+  syncProject,
   toggleMilestone,
+  unlinkRepo,
+  linkRepo,
   updateFields,
 } from '../lib/actions';
 import { CATEGORY_KEYS, CATS, LEVELS, STAT, advisors, daysAgo, level, progress } from '../lib/game';
 import { PROFILES } from '../lib/profiles';
-import type { CategoryKey, Status, View } from '../lib/types';
+import { KIND_NAME, repoLabel, repoWebUrl } from '../lib/repo';
+import type { CategoryKey, Project, Status, View } from '../lib/types';
 import { Portrait } from './portraits';
 
 const MOOD_VAR = {
@@ -190,22 +195,61 @@ const Chronicle = component$<{ state: RealmState }>(({ state }) => {
   );
 });
 
+type ImportMode = 'link' | 'copy' | 'none';
+
 const NewCity = component$<{ state: RealmState }>(({ state }) => {
   const name = useSignal('');
   const cat = useSignal<CategoryKey>('code');
   const status = useSignal<Status>('aktiv');
   const ms = useSignal('');
+  const repoUrl = useSignal('');
+  /** Ergebnis der letzten Prüfung, samt der geprüften Adresse. */
+  const found = useSignal<(RepoCheck & { url: string }) | null>(null);
+  const checking = useSignal(false);
+  const mode = useSignal<ImportMode>('link');
+
+  /** Prüft die Adresse, wenn sie sich seit der letzten Prüfung geändert hat. Liefert true, wenn neu geprüft wurde. */
+  const check = $(async () => {
+    const url = repoUrl.value.trim();
+    if (!url) {
+      found.value = null;
+      return false;
+    }
+    if (found.value?.url === url || checking.value) return false;
+    checking.value = true;
+    const res = await checkRepo(url);
+    checking.value = false;
+    // Inzwischen weitergetippt: Ergebnis gehört nicht mehr zur Adresse.
+    if (repoUrl.value.trim() !== url) return false;
+    found.value = { ...res, url };
+    mode.value = 'link';
+    if (res.ok && !name.value.trim()) name.value = res.where.name;
+    return true;
+  });
+
+  const hit = found.value?.ok && found.value.url === repoUrl.value.trim() ? found.value : null;
+  const n = hit ? hit.remote.milestones.length : 0;
+  const reached = hit ? hit.remote.milestones.filter((m) => m.done).length : 0;
+
   return (
     <form
       preventdefault:submit
-      onSubmit$={() =>
+      onSubmit$={async () => {
+        // Neue Adresse: erst zeigen, was im Repo steht, dann bewusst gründen.
+        if (await check()) return;
+        const f = found.value;
+        if (repoUrl.value.trim() && !f?.ok) return;
         createProject(state, {
           name: name.value,
           cat: cat.value,
           status: status.value,
           milestones: ms.value,
-        })
-      }
+          repo:
+            f?.ok && mode.value !== 'none'
+              ? { where: f.where, remote: f.remote, mode: mode.value }
+              : undefined,
+        });
+      }}
     >
       <h2 class="pane-title">Neue Stadt gründen</h2>
       <label class="f" for="n-name">
@@ -247,8 +291,96 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
         <option value="idee">Idee – erst mal im Nebel</option>
         <option value="pausiert">Pausiert</option>
       </select>
+
+      <label class="f" for="n-repo">
+        Repository (optional)
+      </label>
+      <div class="row nowrap">
+        <input
+          class="inp"
+          id="n-repo"
+          placeholder="github.com/besitzer/repo oder Gitea-Adresse"
+          maxLength={300}
+          bind:value={repoUrl}
+          onChange$={() => check()}
+        />
+        <button
+          class="btn ghost sm"
+          type="button"
+          disabled={checking.value || !repoUrl.value.trim()}
+          onClick$={() => check()}
+        >
+          {checking.value ? 'Prüfe …' : 'Prüfen'}
+        </button>
+      </div>
+      {found.value && !found.value.ok && found.value.url === repoUrl.value.trim() && (
+        <p class="hint bad" role="alert">
+          {found.value.error}
+        </p>
+      )}
+      {hit && (
+        <div class="repo-found" role="status">
+          <p>
+            <b>{repoLabel(hit.where)}</b> ({KIND_NAME[hit.where.kind]}):{' '}
+            {n === 0
+              ? 'keine Meilensteine.'
+              : `${n} ${n === 1 ? 'Meilenstein' : 'Meilensteine'}, davon ${reached} erreicht.`}
+            {hit.remote.archived && ' Das Repo ist archiviert.'}
+          </p>
+          {n > 0 && (
+            <ul class="found-ms">
+              {hit.remote.milestones.slice(0, 5).map((m) => (
+                <li key={m.remote} class={{ done: m.done }}>
+                  {m.done ? '✓ ' : '○ '}
+                  {m.t}
+                </li>
+              ))}
+              {n > 5 && <li class="muted">… und {n - 5} weitere</li>}
+            </ul>
+          )}
+          <fieldset class="opts">
+            <legend class="sr-only">Was soll mit dem Repo passieren?</legend>
+            {(
+              [
+                [
+                  'link',
+                  n > 0 ? `Verbinden und ${n} übernehmen` : 'Mit dem Repo verbinden',
+                  'Gepflegt im Repo, abgeglichen beim Öffnen. Auch Aktivität und Archivierung kommen an.',
+                ],
+                ...(n > 0
+                  ? [
+                      [
+                        'copy',
+                        'Einmalig kopieren',
+                        'Als eigene Meilensteine, hier abhakbar. Keine Verbindung zum Repo.',
+                      ],
+                    ]
+                  : []),
+                ['none', n > 0 ? 'Nicht übernehmen' : 'Nicht verbinden', ''],
+              ] as [ImportMode, string, string][]
+            ).map(([v, label, help]) => (
+              <label key={v}>
+                <input
+                  type="radio"
+                  name="n-import"
+                  value={v}
+                  checked={mode.value === v}
+                  onChange$={() => (mode.value = v)}
+                />
+                <span>
+                  {label}
+                  {help && <small>{help}</small>}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+      )}
+
       <label class="f" for="n-ms">
-        Meilensteine (einer pro Zeile)
+        {hit && mode.value !== 'none' && n > 0
+          ? 'Weitere eigene Meilensteine (einer pro Zeile)'
+          : 'Meilensteine (einer pro Zeile)'}
       </label>
       <textarea
         class="inp"
@@ -257,7 +389,7 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
         bind:value={ms}
       />
       <div class="row gap-top">
-        <button class="btn" type="submit">
+        <button class="btn" type="submit" disabled={checking.value}>
           Gründen
         </button>
       </div>
@@ -323,25 +455,37 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
       <span class="f">Meilensteine</span>
       <ul class="ms">
         {p.ms.length === 0 && <li class="none">Noch keine Meilensteine.</li>}
-        {p.ms.map((m) => (
-          <li key={m.id} class={{ done: m.done }}>
-            <input
-              type="checkbox"
-              checked={m.done}
-              aria-label={m.t}
-              onChange$={(_, el) => toggleMilestone(state, id, m.id, el.checked)}
-            />
-            <span>{m.t}</span>
-            <button
-              class="x"
-              type="button"
-              aria-label="Meilenstein löschen"
-              onClick$={() => removeMilestone(state, id, m.id)}
-            >
-              ×
-            </button>
-          </li>
-        ))}
+        {p.ms.map((m) => {
+          const linked = m.remote != null && p.repo;
+          const meta = [
+            m.due && !m.done && `fällig ${shortDate(m.due)}`,
+            m.openIssues && `${m.openIssues} offen`,
+          ].filter(Boolean);
+          return (
+            <li key={m.id} class={{ done: m.done, linked: !!linked }}>
+              <input
+                type="checkbox"
+                checked={m.done}
+                disabled={!!linked}
+                aria-label={m.t}
+                title={linked ? `Wird auf ${KIND_NAME[p.repo!.kind]} gepflegt` : undefined}
+                onChange$={(_, el) => toggleMilestone(state, id, m.id, el.checked)}
+              />
+              <span>{m.t}</span>
+              {meta.length > 0 && <small class="ms-meta">{meta.join(' · ')}</small>}
+              {!linked && (
+                <button
+                  class="x"
+                  type="button"
+                  aria-label="Meilenstein löschen"
+                  onClick$={() => removeMilestone(state, id, m.id)}
+                >
+                  ×
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <form
         class="row nowrap gap-top-sm"
@@ -354,7 +498,7 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
         <input
           class="inp"
           id="ms-new"
-          placeholder="Neuer Meilenstein"
+          placeholder={p.repo ? 'Eigener Meilenstein (nur hier)' : 'Neuer Meilenstein'}
           maxLength={120}
           bind:value={newMs}
         />
@@ -362,6 +506,8 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
           Hinzufügen
         </button>
       </form>
+
+      <RepoSection state={state} p={p} />
 
       {p.ms.length === 0 && p.status !== 'fertig' && (
         <>
@@ -438,5 +584,99 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
         )}
       </div>
     </div>
+  );
+});
+
+const shortDate = (t: number) =>
+  new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+
+function since(t: number, now = Date.now()) {
+  const min = Math.max(0, Math.round((now - t) / 60_000));
+  if (min < 1) return 'gerade eben';
+  if (min < 60) return `vor ${min} Min.`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `vor ${h} Std.`;
+  const d = Math.round(h / 24);
+  return `vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}`;
+}
+
+/** In der Desktop-App würde ein Link die App selbst wegnavigieren, dort nur Text zeigen. */
+const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p }) => {
+  const url = useSignal('');
+  const id = p.id;
+  const busy = state.syncing.includes(id);
+
+  if (!p.repo) {
+    return (
+      <>
+        <label class="f" for="repo-url">
+          Repository
+        </label>
+        <form
+          class="row nowrap"
+          preventdefault:submit
+          onSubmit$={async () => {
+            const v = url.value;
+            url.value = '';
+            await linkRepo(state, id, v);
+          }}
+        >
+          <input
+            class="inp"
+            id="repo-url"
+            placeholder="github.com/besitzer/repo oder Gitea-Adresse"
+            maxLength={300}
+            bind:value={url}
+          />
+          <button class="btn ghost sm" type="submit" disabled={busy}>
+            Verbinden
+          </button>
+        </form>
+        <p class="hint">
+          Nur öffentliche Repos auf GitHub oder Gitea. Die Meilensteine von dort erscheinen hier und
+          werden beim Öffnen abgeglichen.
+        </p>
+      </>
+    );
+  }
+
+  const r = p.repo;
+  const facts = [
+    KIND_NAME[r.kind],
+    r.syncedAt ? `abgeglichen ${since(r.syncedAt)}` : 'noch nicht abgeglichen',
+    r.pushedAt && `letzte Änderung ${since(r.pushedAt)}`,
+    r.openIssues && `${r.openIssues} offene Issues`,
+    r.archived && 'archiviert',
+  ].filter(Boolean);
+
+  return (
+    <>
+      <span class="f">Repository</span>
+      <div class="repo">
+        {inTauri() ? (
+          <b>{repoLabel(r)}</b>
+        ) : (
+          <a href={repoWebUrl(r)} target="_blank" rel="noopener noreferrer">
+            {repoLabel(r)}
+          </a>
+        )}
+        <small>{facts.join(' · ')}</small>
+        <div class="row gap-top-sm">
+          <button
+            class="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick$={() => syncProject(state, id, { manual: true })}
+          >
+            {busy ? 'Gleiche ab …' : 'Abgleichen'}
+          </button>
+          <button class="btn ghost sm" type="button" onClick$={() => unlinkRepo(state, id)}>
+            Trennen
+          </button>
+        </div>
+      </div>
+    </>
   );
 });

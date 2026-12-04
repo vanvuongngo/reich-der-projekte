@@ -1,7 +1,7 @@
 import { component$, useStore, useVisibleTask$ } from '@qwik.dev/core';
 
 import type { RealmState } from '../lib/actions';
-import { commit, resetRealm, setView, showToast } from '../lib/actions';
+import { commit, resetRealm, setView, showToast, syncAll } from '../lib/actions';
 import { exampleRealm, loadRealm, parseRealm } from '../lib/storage';
 import { RealmMap } from './realm-map';
 import { SidePanel } from './side-panel';
@@ -22,6 +22,7 @@ export const Reich = component$(() => {
     toast: '',
     toastSeq: 0,
     pendingImport: null,
+    syncing: [],
   });
 
   // localStorage gibt es nur im Browser, daher erst nach dem Laden lesen.
@@ -33,6 +34,8 @@ export const Reich = component$(() => {
     state.chronicle = realm.chronicle;
     state.loaded = true;
     if (!saved) commit(state);
+    // Verknüpfte Repos im Hintergrund abgleichen, die Karte steht schon.
+    void syncAll(state);
   });
 
   const empty = state.loaded && state.projects.length === 0;
@@ -170,6 +173,7 @@ export const Reich = component$(() => {
                   setView(state, 'rat');
                   commit(state);
                   showToast(state, `${realm.projects.length} Städte importiert`);
+                  void syncAll(state);
                 }}
               >
                 Ersetzen

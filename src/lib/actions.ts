@@ -1,8 +1,11 @@
 /** Änderungen am Reich. Jede Aktion verändert den Zustand, schreibt die Chronik und speichert. */
-import type { CategoryKey, Project, Status, View } from './types';
+import type { CategoryKey, Project, RepoLink, Status, View } from './types';
 import { LEVELS, STAT, level, progress } from './game';
 import { placeCity } from './hex';
+import { KIND_NAME, RepoError, fetchRepo, parseRepoUrl, repoLabel } from './repo';
+import type { RemoteRepo } from './repo';
 import { newId, saveRealm } from './storage';
+import { mergeMilestones, repoFirst, unlinkMilestones } from './sync';
 
 export interface RealmState {
   loaded: boolean;
@@ -19,6 +22,8 @@ export interface RealmState {
   toastSeq: number;
   /** Inhalt einer gewählten Importdatei, bis der Import bestätigt ist. */
   pendingImport: string | null;
+  /** Städte, deren Repo gerade abgeglichen wird. */
+  syncing: string[];
 }
 
 const CHRONICLE_LIMIT = 200;
@@ -69,9 +74,25 @@ export function setView(s: RealmState, v: View) {
   s.confirmDel = false;
 }
 
+/**
+ * Meilensteine aus einem Repo beim Gründen: `link` verbindet die Stadt mit dem Repo (danach
+ * gepflegt im Repo), `copy` übernimmt sie einmalig als eigene, ohne Verbindung.
+ */
+export interface RepoImport {
+  where: Pick<RepoLink, 'kind' | 'origin' | 'owner' | 'name'>;
+  remote: RemoteRepo;
+  mode: 'link' | 'copy';
+}
+
 export function createProject(
   s: RealmState,
-  input: { name: string; cat: CategoryKey; status: Status; milestones: string }
+  input: {
+    name: string;
+    cat: CategoryKey;
+    status: Status;
+    milestones: string;
+    repo?: RepoImport;
+  }
 ) {
   const name = input.name.trim();
   if (!name) return;
@@ -96,14 +117,37 @@ export function createProject(
     created: now,
     last: now,
   };
-  s.projects = [...s.projects, p];
   log(
     s,
     p.status === 'idee' ? `Späher melden eine neue Idee: ${name}` : `${name} wurde gegründet`,
     p
   );
+  // Repo-Daten übertragen, bevor die Stadt in den Zustand kommt.
+  const imp = input.repo;
+  if (imp?.mode === 'link') {
+    p.repo = { ...imp.where };
+    applyRemote(s, p, imp.remote, now);
+    p.ms = repoFirst(p.ms, imp.remote.milestones);
+  } else if (imp?.mode === 'copy') {
+    const merged = mergeMilestones(p.ms, imp.remote.milestones, () => newId('m'));
+    p.ms = unlinkMilestones(repoFirst(merged.ms, imp.remote.milestones));
+    const n = imp.remote.milestones.length;
+    log(
+      s,
+      `${name}: ${n} ${n === 1 ? 'Meilenstein' : 'Meilensteine'} aus ${repoLabel(imp.where)} kopiert`,
+      p
+    );
+  }
+  s.projects = [...s.projects, p];
   commit(s);
-  showToast(s, p.status === 'idee' ? 'Idee im Nebel markiert' : 'Stadt gegründet');
+  showToast(
+    s,
+    p.repo
+      ? `Gegründet und mit ${repoLabel(p.repo)} verbunden`
+      : p.status === 'idee'
+        ? 'Idee im Nebel markiert'
+        : 'Stadt gegründet'
+  );
   selectCity(s, p.id);
 }
 
@@ -123,7 +167,8 @@ export function setStatus(s: RealmState, id: string, status: Status) {
 
 export function toggleMilestone(s: RealmState, id: string, msId: string, done: boolean) {
   const p = find(s, id);
-  if (!p) return;
+  // Verknüpfte Meilensteine werden im Repo gepflegt.
+  if (!p || p.ms.some((m) => m.id === msId && m.remote != null)) return;
   const before = level(p);
   p.ms = p.ms.map((m) =>
     m.id === msId ? { ...m, done, doneAt: done ? Date.now() : null } : { ...m }
@@ -152,7 +197,7 @@ export function addMilestone(s: RealmState, id: string, text: string) {
 
 export function removeMilestone(s: RealmState, id: string, msId: string) {
   const p = find(s, id);
-  if (!p) return;
+  if (!p || p.ms.some((m) => m.id === msId && m.remote != null)) return;
   p.ms = p.ms.filter((m) => m.id !== msId);
   commit(s);
 }
@@ -215,4 +260,169 @@ export function resetRealm(s: RealmState) {
     s,
     n === 1 ? 'Reich zurückgesetzt: 1 Stadt gelöscht' : `Reich zurückgesetzt: ${n} Städte gelöscht`
   );
+}
+
+/** Nach so langer Zeit gleicht die App beim Öffnen von selbst ab. Schont das Abruflimit. */
+export const AUTO_SYNC_AFTER = 10 * 60_000;
+
+type Fetch = typeof fetch;
+
+/** Verknüpft eine Stadt mit einem öffentlichen Repo und gleicht sofort ab. */
+export async function linkRepo(s: RealmState, id: string, input: string, fetchFn?: Fetch) {
+  const p = find(s, id);
+  if (!p) return;
+  const where = parseRepoUrl(input);
+  if (!where) {
+    showToast(s, 'Das ist keine Repo-Adresse. Beispiel: github.com/besitzer/repo');
+    return;
+  }
+  p.repo = where;
+  commit(s);
+  await syncProject(s, id, { fetchFn, manual: true });
+}
+
+/** Hebt die Verknüpfung auf. Die Meilensteine bleiben als eigene erhalten. */
+export function unlinkRepo(s: RealmState, id: string) {
+  const p = find(s, id);
+  if (!p?.repo) return;
+  const label = repoLabel(p.repo);
+  p.repo = undefined;
+  p.ms = unlinkMilestones(p.ms);
+  log(s, `${p.name} ist nicht mehr mit ${label} verbunden`, p);
+  commit(s);
+  showToast(s, 'Verknüpfung gelöst');
+}
+
+/**
+ * Holt Meilensteine und Eckdaten aus dem Repo und überträgt sie auf die Stadt.
+ * Liefert eine Fehlermeldung oder null. Mit `manual` gibt es immer eine Rückmeldung als Toast.
+ */
+export async function syncProject(
+  s: RealmState,
+  id: string,
+  opts: { fetchFn?: Fetch; manual?: boolean; now?: () => number } = {}
+): Promise<string | null> {
+  const start = find(s, id);
+  if (!start?.repo || s.syncing.includes(id)) return null;
+  const where = { ...start.repo };
+  s.syncing = [...s.syncing, id];
+  let remote: RemoteRepo;
+  try {
+    remote = await fetchRepo(where, opts.fetchFn);
+  } catch (e) {
+    const msg =
+      e instanceof RepoError ? e.message : `Abgleich mit ${repoLabel(where)} fehlgeschlagen.`;
+    if (opts.manual) showToast(s, msg);
+    return msg;
+  } finally {
+    s.syncing = s.syncing.filter((x) => x !== id);
+  }
+
+  // Während des Abrufs kann die Stadt gelöscht oder anders verknüpft worden sein.
+  const p = find(s, id);
+  const r = p?.repo;
+  if (!p || !r || r.origin !== where.origin || r.owner !== where.owner || r.name !== where.name) {
+    return null;
+  }
+
+  const { merged, first, before, after } = applyRemote(s, p, remote, (opts.now ?? Date.now)());
+  commit(s);
+
+  if (opts.manual) {
+    const parts = [
+      merged.added && `${merged.added} neu`,
+      merged.reached.length && `${merged.reached.length} erreicht`,
+      merged.removed && `${merged.removed} entfernt`,
+    ].filter(Boolean);
+    showToast(
+      s,
+      first
+        ? `Mit ${repoLabel(r)} verbunden`
+        : parts.length
+          ? `Abgeglichen: ${parts.join(', ')}`
+          : 'Alles aktuell'
+    );
+  } else if (!first && after > before && after < 6) {
+    showToast(s, `Aufstieg: ${LEVELS[after]}!`);
+  }
+  return null;
+}
+
+/** Überträgt abgerufene Repo-Daten auf eine verknüpfte Stadt und schreibt die Chronik. */
+function applyRemote(s: RealmState, p: Project, remote: RemoteRepo, now: number) {
+  const r = p.repo!;
+  const first = r.syncedAt == null;
+  const wasArchived = r.archived === true;
+  const before = level(p);
+  const merged = mergeMilestones(p.ms, remote.milestones, () => newId('m'));
+  p.ms = merged.ms;
+  p.repo = {
+    ...r,
+    syncedAt: now,
+    pushedAt: remote.pushedAt,
+    archived: remote.archived || undefined,
+    openIssues: remote.openIssues || undefined,
+  };
+  const latest = Math.max(
+    remote.pushedAt ?? 0,
+    ...merged.reached.map((m) => m.doneAt ?? 0),
+    first ? 0 : merged.added ? now : 0
+  );
+  if (latest > p.last) p.last = Math.min(latest, now);
+
+  const label = repoLabel(r);
+  if (first) {
+    const n = remote.milestones.length;
+    log(
+      s,
+      `${p.name} ist mit ${label} (${KIND_NAME[r.kind]}) verbunden: ${n} ${n === 1 ? 'Meilenstein' : 'Meilensteine'} übernommen`,
+      p
+    );
+  } else {
+    for (const m of merged.reached) log(s, `${p.name}: „${m.t}“ erreicht`, p);
+  }
+  const after = level(p);
+  if (!first && after > before && after < 6) {
+    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${progress(p)} %)`, p);
+  }
+  if (remote.archived && !wasArchived && p.status !== 'fertig') {
+    p.status = 'fertig';
+    log(s, `${p.name} ist vollendet – ${label} wurde archiviert. Ein Weltwunder!`, p);
+  }
+  return { merged, first, before, after };
+}
+
+/** Gleicht beim Öffnen alle verknüpften Städte ab, die länger nicht abgeglichen wurden. */
+export async function syncAll(s: RealmState, fetchFn?: Fetch, now = Date.now()) {
+  const due = s.projects.filter(
+    (p) => p.repo && (p.repo.syncedAt == null || now - p.repo.syncedAt > AUTO_SYNC_AFTER)
+  );
+  let error: string | null = null;
+  let limited = false;
+  // Nacheinander: Ist das GitHub-Limit erreicht, bleiben die übrigen GitHub-Repos unberührt.
+  for (const p of due) {
+    if (limited && p.repo?.kind === 'github') continue;
+    const e = await syncProject(s, p.id, { fetchFn });
+    if (e && !error) error = e;
+    if (e?.startsWith('GitHub-Limit')) limited = true;
+  }
+  if (error) showToast(s, error);
+}
+
+export type RepoCheck =
+  { ok: true; where: RepoImport['where']; remote: RemoteRepo } | { ok: false; error: string };
+
+/** Liest ein Repo für die Vorschau beim Gründen, ohne etwas am Reich zu ändern. */
+export async function checkRepo(input: string, fetchFn?: Fetch): Promise<RepoCheck> {
+  const where = parseRepoUrl(input);
+  if (!where)
+    return { ok: false, error: 'Das ist keine Repo-Adresse. Beispiel: github.com/besitzer/repo' };
+  try {
+    return { ok: true, where, remote: await fetchRepo(where, fetchFn) };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof RepoError ? e.message : `${repoLabel(where)} ließ sich nicht lesen.`,
+    };
+  }
 }

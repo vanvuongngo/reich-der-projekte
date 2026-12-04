@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { RepoError, fetchRepo, parseRepoUrl, repoWebUrl } from './repo';
+
+describe('parseRepoUrl', () => {
+  it('erkennt GitHub in verschiedenen Schreibweisen', () => {
+    const gh = { kind: 'github', origin: 'https://github.com', owner: 'octo', name: 'hello.world' };
+    for (const s of [
+      'https://github.com/octo/hello.world',
+      'http://www.github.com/octo/hello.world/',
+      'github.com/octo/hello.world.git',
+      'octo/hello.world',
+      '  https://github.com/octo/hello.world/tree/main/src  ',
+    ]) {
+      expect(parseRepoUrl(s), s).toEqual(gh);
+    }
+  });
+
+  it('nimmt jeden anderen Server als Gitea, samt Port und Schema', () => {
+    expect(parseRepoUrl('http://gitea.lan:3000/vvng/reich-der-projekte.git')).toEqual({
+      kind: 'gitea',
+      origin: 'http://gitea.lan:3000',
+      owner: 'vvng',
+      name: 'reich-der-projekte',
+    });
+    expect(parseRepoUrl('codeberg.org/forgejo/forgejo')?.origin).toBe('https://codeberg.org');
+  });
+
+  it('lehnt Unvollständiges und Unsinn ab', () => {
+    for (const s of [
+      '',
+      'octo',
+      'https://github.com/octo',
+      'https://github.com/',
+      'a b/c',
+      'x/y z',
+    ]) {
+      expect(parseRepoUrl(s), s).toBeNull();
+    }
+  });
+
+  it('baut die Web-Adresse wieder zusammen', () => {
+    expect(repoWebUrl(parseRepoUrl('octo/x')!)).toBe('https://github.com/octo/x');
+  });
+});
+
+const json = (body: unknown, init: ResponseInit = {}) =>
+  new Response(JSON.stringify(body), { status: 200, ...init });
+
+/** Fake-fetch, das je nach URL antwortet und alle Aufrufe mitschreibt. */
+function fakeFetch(routes: Record<string, () => Response>) {
+  return vi.fn(async (url: string | URL | Request) => {
+    const u = String(url);
+    const hit = Object.keys(routes).find((k) => u.startsWith(k));
+    if (!hit) throw new Error(`unerwartet: ${u}`);
+    return routes[hit]();
+  }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+}
+
+describe('fetchRepo', () => {
+  const gh = parseRepoUrl('octo/x')!;
+
+  it('liest GitHub: Eckdaten und Meilensteine in Roadmap-Reihenfolge', async () => {
+    const f = fakeFetch({
+      'https://api.github.com/repos/octo/x/milestones?state=all&per_page=100&page=1': () =>
+        json([
+          { number: 3, title: 'Ohne Datum', state: 'open', open_issues: 2 },
+          {
+            number: 1,
+            title: ' Release 1 ',
+            state: 'closed',
+            closed_at: '2026-11-20T10:00:00Z',
+            due_on: '2026-11-15T00:00:00Z',
+          },
+          { number: 2, title: 'Beta', state: 'open', due_on: '2026-12-24T00:00:00Z' },
+          { number: 4, title: '', state: 'open' },
+        ]),
+      'https://api.github.com/repos/octo/x': () =>
+        json({ pushed_at: '2026-11-30T08:00:00Z', archived: false, open_issues_count: 7 }),
+    });
+    const r = await fetchRepo(gh, f);
+    expect(r).toMatchObject({
+      archived: false,
+      openIssues: 7,
+      pushedAt: Date.parse('2026-11-30T08:00:00Z'),
+    });
+    expect(r.milestones.map((m) => [m.remote, m.t, m.done])).toEqual([
+      [1, 'Release 1', true],
+      [2, 'Beta', false],
+      [3, 'Ohne Datum', false],
+    ]);
+    expect(r.milestones[0].doneAt).toBe(Date.parse('2026-11-20T10:00:00Z'));
+    expect(r.milestones[2].openIssues).toBe(2);
+    expect(f).toHaveBeenCalledTimes(2);
+    // Nie den 60-Sekunden-Cache von GitHub nutzen, sonst fehlen frische Änderungen.
+    for (const [, init] of f.mock.calls) expect(init).toMatchObject({ cache: 'no-cache' });
+  });
+
+  it('liest Gitea über /api/v1 und blättert durch volle Seiten', async () => {
+    const r0 = parseRepoUrl('http://gitea.lan:3000/vvng/app')!;
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: from + i, title: `M${from + i}`, state: 'open' }));
+    const base = 'http://gitea.lan:3000/api/v1/repos/vvng/app';
+    const f = fakeFetch({
+      [`${base}/milestones?state=all&limit=50&page=1`]: () => json(page(1, 50)),
+      [`${base}/milestones?state=all&limit=50&page=2`]: () => json(page(51, 3)),
+      [base]: () => json({ updated_at: '2026-11-01T00:00:00Z', archived: true }),
+    });
+    const r = await fetchRepo(r0, f);
+    expect(r.milestones).toHaveLength(53);
+    expect(r.archived).toBe(true);
+    expect(r.pushedAt).toBe(Date.parse('2026-11-01T00:00:00Z'));
+  });
+
+  it('meldet private oder fehlende Repos verständlich', async () => {
+    const f = fakeFetch({ 'https://api.github.com/': () => new Response('{}', { status: 404 }) });
+    await expect(fetchRepo(gh, f)).rejects.toThrow('octo/x nicht gefunden');
+  });
+
+  it('erkennt das GitHub-Limit', async () => {
+    const f = fakeFetch({
+      'https://api.github.com/': () =>
+        new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
+    });
+    await expect(fetchRepo(gh, f)).rejects.toThrow('GitHub-Limit erreicht');
+  });
+
+  it('weist bei Gitea ohne Verbindung auf CORS hin', async () => {
+    const f = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+    const err = await fetchRepo(parseRepoUrl('http://gitea.lan:3000/a/b')!, f).catch((e) => e);
+    expect(err).toBeInstanceOf(RepoError);
+    expect(err.message).toContain('gitea.lan:3000');
+    expect(err.message).toContain('CORS');
+  });
+});
