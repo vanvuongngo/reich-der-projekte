@@ -34,6 +34,46 @@ erscheinen markierte Beispielstädte, die sich mit einem Klick entfernen lassen.
 **Exportieren**/**Importieren** unten auf der Seite sicherst du dein Reich als JSON-Datei oder
 überträgst es auf ein anderes Gerät.
 
+## Repos verknüpfen (GitHub und Gitea)
+
+Jede Stadt lässt sich im Stadt-Panel unter **Repository** mit einem öffentlichen Repo verbinden,
+etwa `github.com/besitzer/repo`, `besitzer/repo` (GitHub) oder
+`http://gitea.lan:3000/besitzer/repo` (jede andere Adresse gilt als Gitea). Die Stadt wird dann
+zum Abbild des Repos:
+
+- Die Meilensteine des Repos (offene und geschlossene) erscheinen in der Stadt. Ein Meilenstein, der
+  im Repo geschlossen wird, zählt als erreicht und landet in der Chronik.
+- Eigene Meilensteine mit gleichem Titel werden beim ersten Abgleich übernommen statt verdoppelt.
+  Eigene Meilensteine ohne Gegenstück bleiben erhalten und lassen sich weiter abhaken.
+- Die letzte Änderung am Repo (GitHub: letzter Push) zählt als Aktivität. Ruht das Repo, raucht die
+  Stadt.
+- Wird das Repo archiviert, wird die Stadt zum Weltwunder.
+- **Trennen** löst die Verknüpfung, die Meilensteine bleiben als eigene.
+
+Schon beim **Gründen** lässt sich ein Repo angeben. **Prüfen** zeigt, welche Meilensteine es dort
+gibt (der Projektname wird, falls leer, mit dem Repo-Namen gefüllt). Dann wählst du: verbinden
+und übernehmen, einmalig als eigene Meilensteine kopieren (abhakbar, ohne Verbindung) oder nicht
+übernehmen.
+
+Abgeglichen wird beim Öffnen (wenn der letzte Abgleich mehr als 10 Minuten zurückliegt) und mit
+**Abgleichen**. Ohne Token gilt: nur öffentliche Repos, nur lesend. Verknüpfte Meilensteine
+pflegst du im Repo, in der App sind sie schreibgeschützt. GitHub erlaubt ohne Anmeldung 60 Abrufe
+pro Stunde und IP-Adresse, ein Abgleich braucht zwei.
+
+**Gitea** antwortet Browsern von anderen Adressen nur mit freigeschaltetem CORS. In der `app.ini`
+des Gitea-Servers:
+
+```ini
+[cors]
+ENABLED = true
+ALLOW_DOMAIN = *
+METHODS = GET,HEAD,OPTIONS
+```
+
+Von GitHub Pages aus (HTTPS) blockiert der Browser Abrufe an einen Gitea-Server über HTTP. Gitea-Repos
+lassen sich daher nur aus dem Container im Homelab, mit `pnpm dev` oder in der Desktop-App
+abgleichen, solange Gitea kein HTTPS hat.
+
 ## Desktop-App (Tauri)
 
 Dieselbe Oberfläche läuft als Desktop-App mit [Tauri](https://v2.tauri.app) für Windows, macOS und
@@ -84,6 +124,8 @@ src/
     game.ts     Stufen, Unruhe, Berater
     actions.ts  Zustandsänderungen + Chronik + Speichern
     storage.ts  localStorage, Import/Export, Beispieldaten
+    repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen
+    sync.ts     Meilensteine mit dem Repo abgleichen
   components/   Qwik-Komponenten (eine Insel: reich.tsx)
   layouts/      Astro-Layout
   pages/        index.astro

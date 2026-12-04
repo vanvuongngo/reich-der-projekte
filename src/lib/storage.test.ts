@@ -52,6 +52,46 @@ describe('parseRealm', () => {
     expect(new Set(p.ms.map((m) => m.id)).size).toBe(3); // doppelte ID neu vergeben
   });
 
+  it('übernimmt gültige Repo-Verknüpfungen samt verknüpfter Meilensteine', () => {
+    const [a, b] = parse({
+      projects: [
+        {
+          name: 'A',
+          repo: {
+            kind: 'gitea',
+            origin: 'http://gitea.lan:3000',
+            owner: 'vvng',
+            name: 'app',
+            syncedAt: 5,
+            archived: 'ja',
+          },
+          ms: [
+            { id: 'm1', t: 'x', remote: 3, due: 9, openIssues: 2 },
+            { id: 'm2', t: 'y', remote: 3 },
+            { id: 'm3', t: 'z', remote: -1 },
+          ],
+        },
+        // Kaputtes Repo: Verknüpfung weg, Meilensteine werden eigene.
+        {
+          name: 'B',
+          repo: { origin: 'javascript:alert(1)', owner: 'a', name: 'b' },
+          ms: [{ t: 'q', remote: 1 }],
+        },
+      ],
+    }).projects;
+    expect(a.repo).toEqual({
+      kind: 'gitea',
+      origin: 'http://gitea.lan:3000',
+      owner: 'vvng',
+      name: 'app',
+      syncedAt: 5,
+    });
+    expect(a.ms.map((m) => m.remote)).toEqual([3, undefined, undefined]);
+    expect(a.ms[0]).toMatchObject({ due: 9, openIssues: 2 });
+    expect(b.repo).toBeUndefined();
+    expect(b.ms[0].remote).toBeUndefined();
+  });
+
   it('begrenzt Fortschritt und Textlängen', () => {
     const [a, b] = parse({
       projects: [

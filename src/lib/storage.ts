@@ -1,7 +1,17 @@
 /** Speichert das Reich im localStorage des Browsers, plus Export/Import als JSON. */
-import type { CategoryKey, ChronicleEntry, Milestone, Project, Realm, Status } from './types';
+import type {
+  CategoryKey,
+  ChronicleEntry,
+  Milestone,
+  Project,
+  Realm,
+  RepoLink,
+  Status,
+} from './types';
 import { CATEGORY_KEYS, DAY, STAT } from './game';
 import { HEXES, hexKey, placeCity } from './hex';
+import { parseRepoUrl } from './repo';
+import { unlinkMilestones } from './sync';
 
 const KEY = 'reich-der-projekte:v1';
 
@@ -32,6 +42,7 @@ type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+const posInt = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(v as T) ? (v as T) : fallback;
 
@@ -48,12 +59,46 @@ function uniqueId(v: unknown, prefix: string, seen: Set<string>) {
 
 function parseMilestones(v: unknown, seen: Set<string>): Milestone[] {
   if (!Array.isArray(v)) return [];
+  // Jede Repo-Kennung nur einmal pro Stadt, sonst stünde ein Meilenstein doppelt da.
+  const remotes = new Set<number>();
   return v.filter(isObj).flatMap((m) => {
     const t = str(m.t, 120);
     if (!t) return [];
     const done = m.done === true;
-    return [{ id: uniqueId(m.id, 'm', seen), t, done, doneAt: done ? time(m.doneAt) : null }];
+    const ms: Milestone = {
+      id: uniqueId(m.id, 'm', seen),
+      t,
+      done,
+      doneAt: done ? time(m.doneAt) : null,
+    };
+    const remote = posInt(m.remote);
+    if (remote != null && !remotes.has(remote)) {
+      remotes.add(remote);
+      ms.remote = remote;
+      const due = time(m.due);
+      if (due != null) ms.due = due;
+      const open = posInt(m.openIssues);
+      if (open != null) ms.openIssues = open;
+    }
+    return [ms];
   });
+}
+
+/** Übernimmt eine Repo-Verknüpfung nur, wenn die Adresse sich wieder sauber erkennen lässt. */
+function parseRepo(v: unknown): RepoLink | undefined {
+  if (!isObj(v) || typeof v.origin !== 'string' || typeof v.owner !== 'string') return undefined;
+  if (typeof v.name !== 'string') return undefined;
+  const where = parseRepoUrl(`${v.origin}/${v.owner}/${v.name}`);
+  if (!where || where.owner !== v.owner || where.name !== v.name) return undefined;
+  const repo: RepoLink = { ...where };
+  const synced = time(v.syncedAt);
+  if (synced != null) repo.syncedAt = synced;
+  const pushed = time(v.pushedAt);
+  if (pushed != null) repo.pushedAt = pushed;
+  if (v.archived === true) repo.archived = true;
+  const open = posInt(v.openIssues);
+  if (open != null) repo.openIssues = open;
+  return repo;
 }
 
 function parseProject(
@@ -79,12 +124,17 @@ function parseProject(
     }
   }
 
+  const repo = parseRepo(p.repo);
+  let ms = parseMilestones(p.ms, msIds);
+  // Ohne Repo gibt es nichts, wo verknüpfte Meilensteine gepflegt würden.
+  if (!repo) ms = unlinkMilestones(ms);
+
   return {
     id: uniqueId(p.id, 'p', ids),
     name,
     cat: oneOf(p.cat, CATEGORY_KEYS, 'leben'),
     status: oneOf(p.status, Object.keys(STAT) as Status[], 'idee'),
-    ms: parseMilestones(p.ms, msIds),
+    ms,
     progress: prog == null ? undefined : Math.min(100, Math.max(0, Math.round(prog))),
     q,
     r,
@@ -92,6 +142,7 @@ function parseProject(
     created,
     last: time(p.last) ?? created,
     example: p.example === true || undefined,
+    repo,
   };
 }
 
