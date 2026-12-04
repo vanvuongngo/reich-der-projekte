@@ -6,6 +6,7 @@ import type {
   Project,
   Realm,
   RepoLink,
+  StampedField,
   Status,
 } from './types';
 import { CATEGORY_KEYS, DAY, STAT } from './game';
@@ -71,6 +72,8 @@ function parseMilestones(v: unknown, seen: Set<string>): Milestone[] {
       done,
       doneAt: done ? time(m.doneAt) : null,
     };
+    const at = time(m.at);
+    if (at != null) ms.at = at;
     const remote = posInt(m.remote);
     if (remote != null && !remotes.has(remote)) {
       remotes.add(remote);
@@ -125,6 +128,7 @@ function parseProject(
   }
 
   const repo = parseRepo(p.repo);
+  const stamps = parseStamps(p.stamps);
   let ms = parseMilestones(p.ms, msIds);
   // Ohne Repo gibt es nichts, wo verknüpfte Meilensteine gepflegt würden.
   if (!repo) ms = unlinkMilestones(ms);
@@ -143,7 +147,31 @@ function parseProject(
     last: time(p.last) ?? created,
     example: p.example === true || undefined,
     repo,
+    ...(stamps && { stamps }),
   };
+}
+
+const STAMPED: StampedField[] = ['name', 'cat', 'status', 'note', 'progress', 'pos', 'repo', 'ms'];
+
+function parseStamps(v: unknown): Project['stamps'] {
+  if (!isObj(v)) return undefined;
+  const out: NonNullable<Project['stamps']> = {};
+  for (const f of STAMPED) {
+    const t = time(v[f]);
+    if (t != null) out[f] = t;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Lösch-Vermerke: ID → Zeitpunkt. */
+function parseDeleted(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isObj(v)) return out;
+  for (const [id, t] of Object.entries(v)) {
+    const ts = time(t);
+    if (id && id.length <= 80 && ts != null) out[id] = ts;
+  }
+  return out;
 }
 
 function parseChronicle(v: unknown): ChronicleEntry[] {
@@ -183,7 +211,12 @@ export function parseRealm(raw: string): Realm {
     .map((p) => parseProject(p, ids, msIds, taken))
     .filter((p): p is Project => p !== null);
   assignPositions(projects);
-  return { version: 1, projects, chronicle: parseChronicle(data.chronicle) };
+  return {
+    version: 1,
+    projects,
+    chronicle: parseChronicle(data.chronicle),
+    deleted: parseDeleted(data.deleted),
+  };
 }
 
 export function assignPositions(projects: Project[]) {
@@ -316,5 +349,5 @@ export function exampleRealm(now = Date.now()): Realm {
       cat: 'leben',
     },
   ];
-  return { version: 1, projects, chronicle };
+  return { version: 1, projects, chronicle, deleted: {} };
 }

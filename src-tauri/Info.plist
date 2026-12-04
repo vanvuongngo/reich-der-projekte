@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- macOS fragt beim Scannen eines Kopplungs-Codes nach der Kamera und zeigt diesen Text. -->
+  <key>NSCameraUsageDescription</key>
+  <string>Die Kamera scannt den QR-Code eines anderen Geräts, um dein Reich abzugleichen.</string>
+</dict>
+</plist>

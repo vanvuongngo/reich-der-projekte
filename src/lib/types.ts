@@ -12,6 +12,8 @@ export interface Milestone {
   due?: number;
   /** Offene Issues dieses Meilensteins laut Repo. */
   openIssues?: number;
+  /** Letzte Änderung an diesem Meilenstein, für den Abgleich zwischen Geräten. */
+  at?: number;
 }
 
 export type RepoKind = 'github' | 'gitea';
@@ -31,6 +33,9 @@ export interface RepoLink {
   openIssues?: number;
 }
 
+/** Felder einer Stadt, die beim Abgleich zwischen Geräten einzeln verglichen werden. */
+export type StampedField = 'name' | 'cat' | 'status' | 'note' | 'progress' | 'pos' | 'repo' | 'ms';
+
 export interface Project {
   id: string;
   name: string;
@@ -47,6 +52,11 @@ export interface Project {
   example?: boolean;
   /** Verknüpftes Repo, aus dem Meilensteine und Aktivität übernommen werden. */
   repo?: RepoLink;
+  /**
+   * Wann welches Feld zuletzt geändert wurde. Beim Abgleich zwischen Geräten gewinnt pro Feld die
+   * jüngere Änderung. `ms` steht für die Liste der Meilensteine (Reihenfolge, Hinzufügen).
+   */
+  stamps?: Partial<Record<StampedField, number>>;
 }
 
 export interface ChronicleEntry {
@@ -61,6 +71,9 @@ export interface Realm {
   version: 1;
   projects: Project[];
   chronicle: ChronicleEntry[];
+  /** Gelöschte Städte, Meilensteine und Chronik-Einträge (ID → Zeitpunkt), damit sie beim
+   * Abgleich mit einem anderen Gerät nicht wieder auftauchen. */
+  deleted?: Record<string, number>;
 }
 
 export type View = 'rat' | 'chronik' | 'neu' | 'stadt';

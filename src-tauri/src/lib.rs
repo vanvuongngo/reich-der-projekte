@@ -9,8 +9,44 @@ pub fn run() {
             .build(),
         )?;
       }
+      #[cfg(target_os = "linux")]
+      enable_peer_sync(app)?;
       Ok(())
     })
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
+}
+
+/// Der Abgleich zwischen Geräten braucht WebRTC und zum Scannen der QR-Codes die Kamera.
+/// WebKitGTK hat beides standardmäßig aus und lehnt Kamera-Anfragen ohne eigene Behandlung ab.
+/// Windows (WebView2) und macOS (WKWebView) fragen selbst nach.
+#[cfg(target_os = "linux")]
+fn enable_peer_sync(app: &mut tauri::App) -> tauri::Result<()> {
+  use tauri::Manager;
+  use webkit2gtk::glib::object::Cast;
+  use webkit2gtk::{
+    PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, UserMediaPermissionRequestExt,
+    WebViewExt,
+  };
+
+  let Some(window) = app.get_webview_window("main") else {
+    return Ok(());
+  };
+  window.with_webview(|webview| {
+    let view = webview.inner();
+    if let Some(settings) = WebViewExt::settings(&view) {
+      settings.set_enable_webrtc(true);
+      settings.set_enable_media_stream(true);
+    }
+    // Nur die Kamera erlauben (der Browser fragt sie erst an, wenn man „Scannen“ wählt).
+    view.connect_permission_request(|_, request| {
+      match request.downcast_ref::<UserMediaPermissionRequest>() {
+        Some(media) if !media.is_for_audio_device() => {
+          request.allow();
+          true
+        }
+        _ => false,
+      }
+    });
+  })
 }

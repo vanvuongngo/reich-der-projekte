@@ -869,3 +869,93 @@ dialog.profile::backdrop {
     animation: none;
   }
 }
+
+/* Abgleich mit einem anderen Gerät: QR-Code links, Text-Code rechts; auf dem Handy untereinander. */
+dialog.pair {
+  width: min(640px, calc(100vw - 32px));
+}
+.pair-body {
+  padding: 22px 24px;
+}
+.pair-body h2 {
+  font-family: var(--display);
+  font-size: 22px;
+  margin: 0 0 10px;
+}
+.pair-body p {
+  margin: 0 0 10px;
+}
+.pair-body p.gap-top {
+  margin-top: 14px;
+}
+.pair-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pair-code {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.pair-text .f {
+  margin-top: 0;
+}
+.qr {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+.inp.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+  resize: vertical;
+}
+.scan video {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #000;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+}
+.check input {
+  margin-top: 3px;
+}
+.check small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  /* Auf dem Handy den ganzen Bildschirm füllen: kein Bereich daneben, den man versehentlich trifft. */
+  dialog.pair {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .pair-body {
+    padding: calc(18px + env(safe-area-inset-top, 0px)) 18px
+      calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .pair-code {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr {
+    margin-inline: auto;
+  }
+}

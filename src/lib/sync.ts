@@ -92,7 +92,9 @@ function fromRemote(r: RemoteMilestone, id: string): Milestone {
 
 /** Hebt die Verknüpfung auf: Die Meilensteine bleiben, sind aber wieder eigene. */
 export function unlinkMilestones(ms: Milestone[]): Milestone[] {
-  return ms.map(({ id, t, done, doneAt }) => ({ id, t, done, doneAt }));
+  return ms.map(({ id, t, done, doneAt, at }) =>
+    at == null ? { id, t, done, doneAt } : { id, t, done, doneAt, at }
+  );
 }
 
 /** Für neue Städte: Repo-Meilensteine in Roadmap-Reihenfolge vorne, eigene dahinter. */
