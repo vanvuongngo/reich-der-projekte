@@ -51,13 +51,13 @@ const CHANNEL = 'reich-der-projekte:pairing';
 const HANDOFF_MS = 1500;
 
 /** Selbst angegebene Adresse der App für andere Geräte, wenn die eigene nicht erreichbar ist. */
-const LINK_URL_KEY = 'reich-der-projekte:link-url';
+export const LINK_URL_KEY = 'reich-der-projekte:link-url';
 
 /**
  * Eigene Adresse der App, wenn andere Geräte sie erreichen können. Null in der Desktop-App und
  * auf localhost: Ein Link dorthin führt auf dem Handy ins Leere.
  */
-function ownUrl(): string | null {
+export function ownUrl(): string | null {
   const { protocol, hostname, origin, pathname } = location;
   if (protocol !== 'https:' && protocol !== 'http:') return null;
   if (/^(localhost|127\.0\.0\.1|\[::1\]|tauri\.localhost)$/.test(hostname)) return null;
@@ -66,7 +66,7 @@ function ownUrl(): string | null {
 }
 
 /** Adresse für Links in QR-Codes: die eigene, sonst die selbst angegebene. */
-function appUrl(): string | null {
+export function appUrl(): string | null {
   if (ownUrl()) return ownUrl();
   try {
     return cleanUrl(localStorage.getItem(LINK_URL_KEY) ?? '');

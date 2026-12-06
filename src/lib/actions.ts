@@ -4,8 +4,11 @@ import { LEVELS, STAT, level, progress } from './game';
 import { placeCity } from './hex';
 import { KIND_NAME, RepoError, fetchRepo, parseRepoUrl, repoLabel } from './repo';
 import type { RemoteRepo } from './repo';
+import { CloudError, loadSyncConfig, saveSyncConfig, syncOnce } from './cloud';
+import type { SyncConfig } from './cloud';
 import {
   CHRONICLE_LIMIT,
+  canonical,
   describeSummary,
   mergeRealm,
   mergeSummary,
@@ -34,7 +37,21 @@ export interface RealmState {
   syncing: string[];
   /** Gelöschte IDs mit Zeitpunkt, für den Abgleich zwischen Geräten. */
   deleted: Record<string, number>;
+  /** Abgleich über den eigenen Abgleich-Dienst. */
+  cloud: CloudState;
 }
+
+export interface CloudState {
+  /** Mit einem Abgleich-Dienst verbunden. */
+  on: boolean;
+  busy: boolean;
+  /** Zeitpunkt des letzten gelungenen Abgleichs, 0 wenn noch keiner. */
+  last: number;
+  /** Fehler beim letzten Versuch, leer wenn er gelang. */
+  error: string;
+}
+
+export const cloudIdle = (): CloudState => ({ on: false, busy: false, last: 0, error: '' });
 
 /** Der speicherbare Teil des Zustands, als einfache Daten ohne Store-Proxys. */
 export function realmOf(s: RealmState): Realm {
@@ -66,6 +83,8 @@ export function commit(s: RealmState) {
     s.storageOk = false;
     showToast(s, 'Speichern im Browser ist blockiert. Exportiere deine Daten als Datei.');
   }
+  // Eigene Änderungen gehen kurz danach an den Abgleich-Dienst, gesammelt statt einzeln.
+  if (!applyingCloud) scheduleCloudSync(s);
 }
 
 /** Einträge zu Beispielstädten tragen deren Markierung, damit „Beispiele entfernen“ sie mitnimmt. */
@@ -497,4 +516,118 @@ export function mergeInto(s: RealmState, other: Realm, now = Date.now()): string
   if (s.sel && !find(s, s.sel)) setView(s, 'rat');
   commit(s);
   return describeSummary(mergeSummary(before, merged));
+}
+
+/** Wartezeit nach einer Änderung, bis sie an den Abgleich-Dienst geht. */
+export const CLOUD_DELAY = 4000;
+
+let cloudTimer: ReturnType<typeof setTimeout> | undefined;
+/** Während ein Stand vom Dienst übernommen wird: kein neuer Abgleich deswegen. */
+let applyingCloud = false;
+
+export function scheduleCloudSync(s: RealmState, delay = CLOUD_DELAY) {
+  if (!s.cloud?.on) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => {
+    cloudTimer = undefined;
+    void cloudSync(s);
+  }, delay);
+}
+
+interface CloudOpts {
+  /** Vom Nutzer angestoßen: Ergebnis und Fehler als Meldung zeigen. */
+  manual?: boolean;
+  /** Zugangscode, nur beim Anlegen eines neuen Reichs auf dem Dienst. */
+  code?: string;
+  fetchFn?: Fetch;
+  now?: () => number;
+}
+
+/**
+ * Gleicht mit dem Abgleich-Dienst ab. Änderungen, die während des Abgleichs auf diesem Gerät
+ * entstehen, gehen nicht verloren: Sie werden mit dem Ergebnis zusammengeführt und gleich danach
+ * noch einmal abgeglichen. Liefert, ob der Abgleich gelang.
+ */
+export async function cloudSync(s: RealmState, opts: CloudOpts = {}): Promise<boolean> {
+  const cfg = loadSyncConfig();
+  if (!cfg) {
+    s.cloud = cloudIdle();
+    return false;
+  }
+  if (s.cloud.busy) {
+    scheduleCloudSync(s);
+    return false;
+  }
+  clearTimeout(cloudTimer);
+  const now = opts.now ?? Date.now;
+  s.cloud = { ...s.cloud, on: true, busy: true };
+  const before = realmOf(s);
+  try {
+    const { realm, readOnly } = await syncOnce(cfg, before, {
+      fetchFn: opts.fetchFn,
+      now,
+      code: opts.code,
+    });
+    const current = realmOf(s);
+    const changedMeanwhile = canonical(current) !== canonical(before);
+    const next = changedMeanwhile ? mergeRealm(current, realm, now()) : realm;
+    const summary = mergeSummary(current, next);
+    if (canonical(next) !== canonical(current)) {
+      applyingCloud = true;
+      try {
+        s.projects = next.projects;
+        s.chronicle = next.chronicle;
+        s.deleted = next.deleted ?? {};
+        if (s.sel && !find(s, s.sel)) setView(s, 'rat');
+        commit(s);
+      } finally {
+        applyingCloud = false;
+      }
+    }
+    // Nur noch lesen: Neues ist übernommen, eigene Änderungen bleiben auf diesem Gerät.
+    s.cloud = { on: true, busy: false, last: now(), error: readOnly ?? '' };
+    if (changedMeanwhile && !readOnly) scheduleCloudSync(s);
+    const text = describeSummary(summary);
+    if (opts.manual) showToast(s, readOnly ?? `Abgeglichen: ${text}`);
+    else if (summary.added || summary.changed || summary.removed) {
+      showToast(s, `Von deinen anderen Geräten: ${text}`);
+    }
+    return true;
+  } catch (e) {
+    const msg =
+      e instanceof CloudError
+        ? e.message
+        : 'Abgleich fehlgeschlagen. Später noch einmal versuchen.';
+    if (!(e instanceof CloudError)) console.error(e);
+    s.cloud = { ...s.cloud, busy: false, error: msg };
+    if (opts.manual) showToast(s, msg);
+    return false;
+  }
+}
+
+/**
+ * Verbindet dieses Gerät mit einem Abgleich-Dienst und gleicht gleich ab. Klappt das nicht,
+ * bleibt das Gerät getrennt und `s.cloud.error` sagt, warum.
+ */
+export async function cloudConnect(
+  s: RealmState,
+  cfg: SyncConfig,
+  opts: Omit<CloudOpts, 'manual'> = {}
+): Promise<boolean> {
+  saveSyncConfig(cfg);
+  s.cloud = { ...cloudIdle(), on: true };
+  const ok = await cloudSync(s, { ...opts, manual: true });
+  if (!ok) {
+    saveSyncConfig(null);
+    s.cloud = { ...cloudIdle(), error: s.cloud.error };
+  }
+  return ok;
+}
+
+/** Trennt dieses Gerät vom Abgleich-Dienst. Der Stand dort und auf den anderen Geräten bleibt. */
+export function cloudDisconnect(s: RealmState) {
+  clearTimeout(cloudTimer);
+  cloudTimer = undefined;
+  saveSyncConfig(null);
+  s.cloud = cloudIdle();
 }

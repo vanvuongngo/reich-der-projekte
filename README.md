@@ -192,6 +192,42 @@ Unter Linux schaltet die App in WebKitGTK WebRTC und die Kamera ein (`src-tauri/
 braucht WebKitGTK ab 2.38 mit WebRTC-Unterstützung. Unter macOS fragt das System beim ersten
 Scannen nach der Kamera (Text dafür in `src-tauri/Info.plist`).
 
+## Abgleich-Dienst für unterwegs
+
+Der direkte Abgleich braucht beide Geräte gleichzeitig. Für unterwegs gibt es zusätzlich den
+**Abgleich-Dienst**. Er hält einen Stand deines Reichs bereit:
+Jedes Gerät holt ihn, führt ihn mit dem eigenen zusammen (wie oben beschrieben) und legt das
+Ergebnis zurück. Die Geräte müssen dafür nicht gleichzeitig online sein.
+
+**Ende-zu-Ende verschlüsselt:** Beim Einrichten erzeugt das Gerät einen zufälligen Sync-Schlüssel.
+Daraus leitet es die Kennung des Reichs auf dem Dienst, einen Zugangs-Token und den AES-Schlüssel
+ab (HKDF, AES-256-GCM). Der Dienst sieht nur verschlüsselte, komprimierte Daten, nie den Schlüssel
+und nie Städte oder Notizen. Vom Token speichert er nur den Hash.
+
+In der App unter **Abgleich-Dienst**:
+
+1. Erstes Gerät: **Dieses Gerät zuerst einrichten**, Adresse des Dienstes und deinen
+   **Zugangscode** eingeben. Beides bekommst du vom Betreiber des Dienstes. Der Zugangscode wird
+   nur hier gebraucht und nicht auf dem Gerät gespeichert.
+2. **Weiteres Gerät verbinden** zeigt einen QR-Code mit Link (`…/#sync=RDS1,…`). Mit der
+   Kamera-App des anderen Geräts scannen oder den Link hinüberschicken. Das andere Gerät zeigt
+   den Dienst an und verbindet erst nach Bestätigung.
+3. Danach gleicht die App von selbst ab: beim Öffnen, beim Zurückwechseln in die App, wenn das
+   Netz wieder da ist, und wenige Sekunden nach jeder Änderung. Der grüne Punkt am Knopf zeigt
+   die Verbindung, rot einen Fehler.
+
+Der Sync-Code ist der Schlüssel zu deinem Reich: Wer ihn hat, kann es lesen und ändern. Gib ihn
+nur an eigene Geräte. Uhrenvergleich und Prüfung auf Zeitangaben aus der Zukunft gelten auch
+hier, verglichen wird mit der Uhr des Dienstes. **Trennen** beendet den Abgleich auf diesem Gerät,
+der Stand bleibt überall erhalten.
+
+Ist dein Zugang abgelaufen oder gesperrt, holt die App weiter Neues vom Dienst, legt aber nichts
+mehr ab. Deine Änderungen bleiben auf dem Gerät, und der Knopf zeigt einen roten Punkt.
+
+Die App braucht dafür **HTTPS** (oder `localhost`), denn ohne sichere Verbindung gibt der Browser
+keine Verschlüsselung frei. Läuft die App über HTTPS, muss auch der Dienst über HTTPS erreichbar
+sein, sonst blockiert der Browser die Anfragen.
+
 ## Eigene Porträts
 
 Die Berater im Ratssaal sind gezeichnete SVG-Porträts. Wer eigene Bilder möchte, legt sie als
@@ -211,9 +247,10 @@ src/
     merge.ts    Zwei Stände eines Reichs zusammenführen
     pairing.ts  Kopplungs-Codes (QR/Text) und Übertragungsformat
     peer.ts     Direkte Verbindung zwischen Geräten (WebRTC)
+    cloud.ts    Abgleich-Dienst: Verschlüsselung und Abgleich
     repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen
     sync.ts     Meilensteine mit dem Repo abgleichen
-  components/   Qwik-Komponenten (eine Insel: reich.tsx; Abgleich: pairing.tsx, qr.tsx)
+  components/   Qwik-Komponenten (eine Insel: reich.tsx; Abgleich: pairing.tsx, cloud.tsx, qr.tsx)
   layouts/      Astro-Layout
   pages/        index.astro
 ```

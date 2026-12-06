@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RealmState } from './actions';
 import {
+  cloudIdle,
   addMilestone,
   checkRepo,
   createProject,
@@ -38,6 +39,7 @@ function state(p: Partial<RealmState> = {}): RealmState {
     toastSeq: 0,
     pendingImport: null,
     syncing: [],
+    cloud: cloudIdle(),
     ...p,
     deleted: p.deleted ?? {},
   };

@@ -40,9 +40,25 @@ export function tombstone(
 }
 
 /** Fester Vergleich zweier Werte, unabhängig von der Reihenfolge der Argumente. */
+/**
+ * JSON mit sortierten Schlüsseln: Gleiche Inhalte ergeben denselben Text, egal in welcher
+ * Reihenfolge die Felder entstanden sind (etwa nach dem Laden oder Zusammenführen).
+ */
+export function canonical(v: unknown): string {
+  return (
+    JSON.stringify(v, (_, x: unknown) =>
+      x && typeof x === 'object' && !Array.isArray(x)
+        ? Object.fromEntries(
+            Object.entries(x as Record<string, unknown>).sort(([p], [q]) => (p < q ? -1 : 1))
+          )
+        : x
+    ) ?? ''
+  );
+}
+
 const cmpJson = (a: unknown, b: unknown) => {
-  const x = JSON.stringify(a) ?? '';
-  const y = JSON.stringify(b) ?? '';
+  const x = canonical(a);
+  const y = canonical(b);
   return x < y ? -1 : x > y ? 1 : 0;
 };
 

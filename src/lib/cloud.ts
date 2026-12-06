@@ -1,0 +1,366 @@
+/**
+ * Abgleich über den eigenen Abgleich-Dienst (server/sync-server.ts): für unterwegs, wenn die
+ * Geräte nicht gleichzeitig online sind oder sich nicht direkt erreichen.
+ *
+ * Ablauf: Stand vom Dienst holen, entschlüsseln, mit dem eigenen zusammenführen (mergeRealm),
+ * verschlüsseln und zurücklegen. Hat ein anderes Gerät inzwischen abgelegt, meldet der Dienst
+ * einen Konflikt, und es geht mit dessen Stand von vorn los.
+ *
+ * Alles ist Ende-zu-Ende verschlüsselt. Aus dem Sync-Schlüssel (32 Zufallsbytes, nur auf den
+ * Geräten) werden per HKDF drei Dinge abgeleitet: die Kennung des Reichs auf dem Dienst, der
+ * Zugangs-Token und der AES-GCM-Schlüssel. Der Dienst sieht nie den Schlüssel und nie den Inhalt.
+ */
+import { MAX_CLOCK_SKEW, canonical, futureMessage, futureStamp, mergeRealm } from './merge';
+import { cleanUrl } from './pairing';
+import { parseRealm } from './storage';
+import type { Realm } from './types';
+
+export interface SyncConfig {
+  /** Adresse des Dienstes mit Schrägstrich am Ende, z. B. https://sync.example.org/ */
+  server: string;
+  /** Sync-Schlüssel, 43 Zeichen base64url. */
+  key: string;
+}
+
+export class CloudError extends Error {}
+
+const CONFIG_KEY = 'reich-der-projekte:sync';
+const PREFIX = 'RDS1';
+const SALT = 'reich-der-projekte/sync/v1';
+/** Kopf vor den verschlüsselten Daten: Formatversion und ob gzip-komprimiert. */
+const FORMAT = 1;
+const GZIP = 1;
+
+/** Bytes mit gewöhnlichem ArrayBuffer, wie WebCrypto sie verlangt. */
+type Bytes = Uint8Array<ArrayBuffer>;
+
+const b64url = (bytes: Bytes) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+function fromB64url(s: string): Bytes {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+/** btoa verträgt keine großen Arrays am Stück. */
+function bigB64url(bytes: Bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
+
+export function newSyncKey(): string {
+  return b64url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+export const cryptoAvailable = () =>
+  typeof crypto !== 'undefined' && typeof crypto.subtle?.importKey === 'function';
+
+/** Prüft die Adresse eines Dienstes und ergänzt den Schrägstrich. Null, wenn ungültig. */
+export const cleanServer = cleanUrl;
+
+/** Text für QR-Code und Link: RDS1,<schlüssel>,<adresse des dienstes> */
+export const syncCode = (cfg: SyncConfig) => `${PREFIX},${cfg.key},${cfg.server}`;
+
+/** Anker in Links, die ein Gerät mit dem Abgleich-Dienst verbinden. */
+export const SYNC_HASH = '#sync=';
+
+/** Link zur App, der dieses Reich auf dem anderen Gerät verbindet. Der Anker geht an keinen Server. */
+export const syncLink = (cfg: SyncConfig, appUrl: string) =>
+  `${appUrl}${SYNC_HASH}${syncCode(cfg)}`;
+
+/** Liest Schlüssel und Dienst aus einem Code oder Link. Null, wenn keiner drin ist. */
+export function parseSyncCode(text: string): SyncConfig | null {
+  let t = text.replace(/\s+/g, '');
+  if (/%2C/i.test(t)) {
+    try {
+      t = decodeURIComponent(t);
+    } catch {
+      // so lassen
+    }
+  }
+  const i = t.indexOf(PREFIX + ',');
+  if (i < 0) return null;
+  const [, key, ...rest] = t.slice(i).split(',');
+  const server = cleanServer(rest.join(','));
+  if (!KEY_RE.test(key ?? '') || !server) return null;
+  return { key, server };
+}
+
+export function loadSyncConfig(): SyncConfig | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? 'null') as Partial<SyncConfig>;
+    const server = cleanServer(raw?.server ?? '');
+    return server && KEY_RE.test(raw?.key ?? '') ? { server, key: raw!.key! } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSyncConfig(cfg: SyncConfig | null) {
+  try {
+    if (cfg) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+    else localStorage.removeItem(CONFIG_KEY);
+  } catch {
+    // ohne localStorage nur für diese Sitzung
+  }
+}
+
+interface Keys {
+  id: string;
+  token: string;
+  aes: CryptoKey;
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+export async function deriveKeys(key: string): Promise<Keys> {
+  if (!cryptoAvailable()) {
+    throw new CloudError(
+      'Verschlüsselung ist hier nicht verfügbar. Der Abgleich-Dienst braucht die App über HTTPS.'
+    );
+  }
+  if (!KEY_RE.test(key)) throw new CloudError('Der Sync-Schlüssel ist ungültig.');
+  const master = await crypto.subtle.importKey('raw', fromB64url(key), 'HKDF', false, [
+    'deriveBits',
+    'deriveKey',
+  ]);
+  const params = (info: string) => ({
+    name: 'HKDF',
+    hash: 'SHA-256',
+    salt: enc.encode(SALT),
+    info: enc.encode(info),
+  });
+  const bits = async (info: string) =>
+    b64url(new Uint8Array(await crypto.subtle.deriveBits(params(info), master, 256)));
+  const aes = await crypto.subtle.deriveKey(
+    params('daten'),
+    master,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+  return { id: await bits('kennung'), token: await bits('zugang'), aes };
+}
+
+async function pipe(data: Bytes, stream: GenericTransformStream): Promise<Bytes> {
+  const out = new Blob([data]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+const canGzip = () => typeof CompressionStream === 'function';
+
+export async function encryptRealm(keys: Keys, realm: Realm): Promise<string> {
+  let plain: Bytes = enc.encode(JSON.stringify(realm));
+  const flags = canGzip() ? GZIP : 0;
+  if (flags & GZIP) plain = await pipe(plain, new CompressionStream('gzip'));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = new Uint8Array(
+    await crypto.subtle.encrypt(
+      // Die Kennung des Reichs gehört mit zur Prüfsumme: Daten lassen sich nicht unter ein
+      // anderes Reich schieben.
+      { name: 'AES-GCM', iv, additionalData: enc.encode(keys.id) },
+      keys.aes,
+      plain
+    )
+  );
+  const out = new Uint8Array(2 + iv.length + cipher.length);
+  out.set([FORMAT, flags]);
+  out.set(iv, 2);
+  out.set(cipher, 2 + iv.length);
+  return bigB64url(out);
+}
+
+export async function decryptRealm(keys: Keys, data: string): Promise<Realm> {
+  let bytes: Bytes;
+  try {
+    bytes = fromB64url(data);
+  } catch {
+    throw new CloudError('Der Stand auf dem Abgleich-Dienst ist beschädigt.');
+  }
+  if (bytes[0] !== FORMAT || bytes.length < 2 + 12 + 16) {
+    throw new CloudError('Der Stand auf dem Abgleich-Dienst hat ein unbekanntes Format.');
+  }
+  let plain: Bytes;
+  try {
+    plain = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: bytes.subarray(2, 14), additionalData: enc.encode(keys.id) },
+        keys.aes,
+        bytes.subarray(14)
+      )
+    );
+  } catch {
+    throw new CloudError(
+      'Der Stand auf dem Abgleich-Dienst lässt sich nicht entschlüsseln: falscher Schlüssel oder verändert.'
+    );
+  }
+  if (bytes[1] & GZIP) {
+    if (!canGzip()) throw new CloudError('Dieser Browser kann den Stand nicht entpacken.');
+    plain = await pipe(plain, new DecompressionStream('gzip'));
+  }
+  return parseRealm(dec.decode(plain));
+}
+
+const minutes = (ms: number) => {
+  const m = Math.round(ms / 60_000);
+  if (m < 120) return m === 1 ? '1 Minute' : `${m} Minuten`;
+  const h = Math.round(ms / 3_600_000);
+  return h < 48 ? `${h} Stunden` : `${Math.round(ms / 86_400_000)} Tage`;
+};
+
+type Fetch = typeof fetch;
+
+interface Reply {
+  status: number;
+  body: {
+    ok?: boolean;
+    version?: number;
+    data?: string;
+    now?: number;
+    error?: string;
+    invite?: boolean;
+  };
+}
+
+async function call(fetchFn: Fetch, url: string, init: RequestInit = {}): Promise<Reply> {
+  let res: Response;
+  try {
+    res = await fetchFn(url, { ...init, cache: 'no-store' });
+  } catch {
+    throw new CloudError('Der Abgleich-Dienst ist nicht erreichbar. Bist du online?');
+  }
+  let body: Reply['body'] = {};
+  try {
+    body = (await res.json()) as Reply['body'];
+  } catch {
+    body = {};
+  }
+  return { status: res.status, body };
+}
+
+/** Fehlermeldung für eine Antwort des Dienstes. Seine eigenen Texte zeigen wir nicht an. */
+function failure(r: Reply): CloudError {
+  const e = r.body.error ?? '';
+  const limit = /höchstens (\d+)/.exec(e)?.[1];
+  const text =
+    r.status === 403 && /code/i.test(e)
+      ? 'Der Zugangscode fehlt oder ist falsch. Du bekommst ihn vom Betreiber des Abgleich-Dienstes.'
+      : r.status === 403 && limit
+        ? `Dein Zugang erlaubt ${limit === '1' ? 'ein Reich, und das gibt' : `höchstens ${limit} Reiche, und die gibt`} es schon. Verbinde dieses Gerät stattdessen per Sync-Code mit einem deiner Reiche.`
+        : r.status === 403 && /gesperrt/.test(e)
+          ? 'Dein Zugang zum Abgleich-Dienst ist gesperrt. Melde dich beim Betreiber.'
+          : r.status === 403 && /gelöscht/.test(e)
+            ? 'Dein Zugang zum Abgleich-Dienst besteht nicht mehr. Melde dich beim Betreiber.'
+            : (
+                {
+                  401: 'Der Abgleich-Dienst verlangt einen Zugangs-Token.',
+                  402: 'Dein Zugang zum Abgleich-Dienst ist abgelaufen. Verlängere ihn beim Betreiber.',
+                  403: 'Der Abgleich-Dienst kennt diesen Sync-Schlüssel nicht.',
+                  413: 'Das Reich ist zu groß für den Abgleich-Dienst.',
+                  429: 'Zu viele Abgleiche in kurzer Zeit. Gleich noch einmal versuchen.',
+                  507: 'Der Speicher des Abgleich-Dienstes ist voll. Melde dich beim Betreiber.',
+                } as Record<number, string>
+              )[r.status];
+  return new CloudError(text ?? `Der Abgleich-Dienst antwortet mit einem Fehler (${r.status}).`);
+}
+
+/** Zugang abgelaufen, gesperrt oder gelöscht: Das Reich lässt sich noch holen, aber nicht ändern. */
+const readOnly = (r: Reply) =>
+  r.status === 402 || (r.status === 403 && /gesperrt|gelöscht/.test(r.body.error ?? ''));
+
+/** Uhr dieses Geräts gegen die Uhr des Dienstes, aus denselben Gründen wie beim direkten Abgleich. */
+function checkServerClock(serverNow: number | undefined, ours: number) {
+  if (typeof serverNow !== 'number') return;
+  const diff = ours - serverNow;
+  if (Math.abs(diff) <= MAX_CLOCK_SKEW) return;
+  throw new CloudError(
+    `Die Uhr dieses Geräts geht ${minutes(Math.abs(diff))} ${diff > 0 ? 'vor' : 'nach'}. ` +
+      'Abgleich abgelehnt, damit keine falschen Änderungen gewinnen. Stell die Uhrzeit automatisch ein.'
+  );
+}
+
+/** Prüft, ob unter der Adresse ein Abgleich-Dienst antwortet. */
+export async function checkServer(server: string, fetchFn: Fetch = fetch) {
+  const r = await call(fetchFn, `${server}v1/health`);
+  if (r.status !== 200 || r.body.ok !== true) {
+    throw new CloudError('Unter dieser Adresse antwortet kein Abgleich-Dienst.');
+  }
+  return { needsCode: r.body.invite === true };
+}
+
+export interface SyncResult {
+  /** Zusammengeführter Stand, so wie er jetzt auch auf dem Dienst liegt. */
+  realm: Realm;
+  /** Ob dieses Gerät etwas hochgeladen hat. */
+  uploaded: boolean;
+  /**
+   * Gesetzt, wenn der Zugang nur noch Lesen erlaubt (abgelaufen, gesperrt): Neues vom Dienst ist
+   * übernommen, eigene Änderungen bleiben auf dem Gerät. Enthält die Meldung dazu.
+   */
+  readOnly?: string;
+}
+
+/**
+ * Ein Abgleich: holen, zusammenführen, zurücklegen. Den Zugangscode (`code`) braucht es nur beim
+ * ersten Ablegen eines neuen Reichs.
+ */
+export async function syncOnce(
+  cfg: SyncConfig,
+  local: Realm,
+  opts: { fetchFn?: Fetch; now?: () => number; code?: string } = {}
+): Promise<SyncResult> {
+  const fetchFn = opts.fetchFn ?? fetch;
+  const now = opts.now ?? Date.now;
+  const keys = await deriveKeys(cfg.key);
+  const url = `${cfg.server}v1/realm/${keys.id}`;
+  const auth = { Authorization: `Bearer ${keys.token}` };
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const got = await call(fetchFn, url, { headers: auth });
+    let remote: Realm | null = null;
+    let version: number | null = null;
+    if (got.status === 200 && typeof got.body.data === 'string') {
+      checkServerClock(got.body.now, now());
+      remote = await decryptRealm(keys, got.body.data);
+      const where = futureStamp(remote, now());
+      if (where) throw new CloudError(futureMessage(where, 'Der Stand auf dem Abgleich-Dienst'));
+      version = got.body.version ?? null;
+    } else if (got.status === 404) {
+      checkServerClock(got.body.now, now());
+    } else {
+      throw failure(got);
+    }
+
+    const merged = remote ? mergeRealm(local, remote, now()) : mergeRealm(local, local, now());
+    // Nichts Neues von diesem Gerät: nicht hochladen.
+    if (remote && canonical(merged) === canonical(mergeRealm(remote, remote, now()))) {
+      return { realm: merged, uploaded: false };
+    }
+    const put = await call(fetchFn, url, {
+      method: 'PUT',
+      headers: {
+        ...auth,
+        'Content-Type': 'application/json',
+        // Das Protokoll nennt den Zugangscode noch Einladung.
+        ...(opts.code ? { 'X-Invite': opts.code } : {}),
+      },
+      body: JSON.stringify({ data: await encryptRealm(keys, merged), base: version }),
+    });
+    if (put.status === 200) return { realm: merged, uploaded: true };
+    if (remote && readOnly(put))
+      return { realm: merged, uploaded: false, readOnly: failure(put).message };
+    if (put.status !== 409) throw failure(put);
+    // Ein anderes Gerät war schneller: mit dessen Stand noch einmal.
+    local = merged;
+  }
+  throw new CloudError('Mehrere Geräte gleichen gerade gleichzeitig ab. Gleich noch einmal.');
+}

@@ -870,6 +870,25 @@ dialog.profile::backdrop {
   }
 }
 
+/* Zustand des Abgleich-Dienstes im Knopf: grün verbunden, gold beim Abgleichen, rot bei Fehler. */
+.cloud-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.cloud-dot.ok {
+  background: var(--ok);
+}
+.cloud-dot.busy {
+  background: var(--gold);
+}
+.cloud-dot.bad {
+  background: var(--bad);
+}
+
 /* Abgleich mit einem anderen Gerät: QR-Code links, Text-Code rechts; auf dem Handy untereinander. */
 dialog.pair {
   width: min(640px, calc(100vw - 32px));

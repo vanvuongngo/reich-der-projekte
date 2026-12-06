@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CHRONICLE_LIMIT,
+  canonical,
   TOMBSTONE_DAYS,
   describeSummary,
   futureStamp,
@@ -236,5 +237,14 @@ describe('futureStamp', () => {
       'Chronik-Eintrag „T“'
     );
     expect(futureStamp(realm([], [], { x: later }), NOW)).toBe('Lösch-Vermerk');
+  });
+});
+
+describe('canonical', () => {
+  it('ist unabhängig von der Reihenfolge der Felder', () => {
+    expect(canonical({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: 3 } })).toBe(
+      canonical({ a: { c: 3, d: [1, { x: 1, y: 2 }] }, b: 1 })
+    );
+    expect(canonical([2, 1])).not.toBe(canonical([1, 2]));
   });
 });

@@ -2,6 +2,7 @@ import type { QRL } from '@qwik.dev/core';
 import { component$, useSignal, useVisibleTask$ } from '@qwik.dev/core';
 import { encode } from 'uqr';
 
+import { parseSyncCode } from '../lib/cloud';
 import { extractCode } from '../lib/pairing';
 
 /** QR-Code als SVG, schwarz auf weiß, damit jede Kamera ihn liest. */
@@ -58,11 +59,15 @@ async function makeDetector(): Promise<Read> {
   };
 }
 
-/** Kamerabild mit QR-Erkennung. Meldet den ersten QR-Code mit einem Kopplungs-Code (oder Link). */
+/**
+ * Kamerabild mit QR-Erkennung. Meldet den ersten QR-Code mit einem passenden Code (oder Link):
+ * `pair` für die direkte Kopplung, `sync` für den Abgleich-Dienst.
+ */
 export const QrScanner = component$<{
   onCode$: QRL<(code: string) => void>;
   onError$: QRL<(msg: string) => void>;
-}>(({ onCode$, onError$ }) => {
+  kind?: 'pair' | 'sync';
+}>(({ onCode$, onError$, kind = 'pair' }) => {
   const video = useSignal<HTMLVideoElement>();
 
   // Kamera gibt es nur im Browser, und nur solange der Scanner zu sehen ist.
@@ -104,7 +109,8 @@ export const QrScanner = component$<{
           busy = true;
           const found = await detect(v, v.videoWidth, v.videoHeight).catch(() => null);
           busy = false;
-          if (found && extractCode(found) && !stopped) {
+          const fits = kind === 'sync' ? !!parseSyncCode(found ?? '') : !!extractCode(found ?? '');
+          if (found && fits && !stopped) {
             stopped = true;
             stream?.getTracks().forEach((t) => t.stop());
             await onCode$(found);

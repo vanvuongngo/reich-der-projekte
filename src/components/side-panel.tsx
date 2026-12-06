@@ -252,46 +252,6 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
       }}
     >
       <h2 class="pane-title">Neue Stadt gründen</h2>
-      <label class="f" for="n-name">
-        Projektname
-      </label>
-      <input
-        class="inp"
-        id="n-name"
-        required
-        maxLength={60}
-        placeholder="z. B. Fotobuch 2026"
-        bind:value={name}
-      />
-      <label class="f" for="n-cat">
-        Provinz
-      </label>
-      <select
-        class="inp"
-        id="n-cat"
-        value={cat.value}
-        onChange$={(_, el) => (cat.value = el.value as CategoryKey)}
-      >
-        {CATEGORY_KEYS.map((k) => (
-          <option key={k} value={k}>
-            {CATS[k].n}
-          </option>
-        ))}
-      </select>
-      <label class="f" for="n-st">
-        Status
-      </label>
-      <select
-        class="inp"
-        id="n-st"
-        value={status.value}
-        onChange$={(_, el) => (status.value = el.value as Status)}
-      >
-        <option value="aktiv">Aktiv – sofort gründen</option>
-        <option value="idee">Idee – erst mal im Nebel</option>
-        <option value="pausiert">Pausiert</option>
-      </select>
-
       <label class="f" for="n-repo">
         Repository (optional)
       </label>
@@ -376,6 +336,46 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
           </fieldset>
         </div>
       )}
+
+      <label class="f" for="n-name">
+        Projektname
+      </label>
+      <input
+        class="inp"
+        id="n-name"
+        required
+        maxLength={60}
+        placeholder="z. B. Fotobuch 2026"
+        bind:value={name}
+      />
+      <label class="f" for="n-cat">
+        Provinz
+      </label>
+      <select
+        class="inp"
+        id="n-cat"
+        value={cat.value}
+        onChange$={(_, el) => (cat.value = el.value as CategoryKey)}
+      >
+        {CATEGORY_KEYS.map((k) => (
+          <option key={k} value={k}>
+            {CATS[k].n}
+          </option>
+        ))}
+      </select>
+      <label class="f" for="n-st">
+        Status
+      </label>
+      <select
+        class="inp"
+        id="n-st"
+        value={status.value}
+        onChange$={(_, el) => (status.value = el.value as Status)}
+      >
+        <option value="aktiv">Aktiv – sofort gründen</option>
+        <option value="idee">Idee – erst mal im Nebel</option>
+        <option value="pausiert">Pausiert</option>
+      </select>
 
       <label class="f" for="n-ms">
         {hit && mode.value !== 'none' && n > 0

@@ -2,6 +2,8 @@ import { component$, useStore, useVisibleTask$ } from '@qwik.dev/core';
 
 import type { RealmState } from '../lib/actions';
 import {
+  cloudIdle,
+  cloudSync,
   commit,
   mergeInto,
   realmOf,
@@ -11,7 +13,9 @@ import {
   syncAll,
 } from '../lib/actions';
 import { exampleRealm, loadRealm, parseRealm } from '../lib/storage';
+import { loadSyncConfig } from '../lib/cloud';
 import { futureMessage, futureStamp } from '../lib/merge';
+import { Cloud } from './cloud';
 import { Pairing } from './pairing';
 import { RealmMap } from './realm-map';
 import { SidePanel } from './side-panel';
@@ -34,6 +38,7 @@ export const Reich = component$(() => {
     pendingImport: null,
     syncing: [],
     deleted: {},
+    cloud: cloudIdle(),
   });
 
   // localStorage gibt es nur im Browser, daher erst nach dem Laden lesen.
@@ -48,6 +53,16 @@ export const Reich = component$(() => {
     if (!saved) commit(state);
     // Verknüpfte Repos im Hintergrund abgleichen, die Karte steht schon.
     void syncAll(state);
+    // Mit dem Abgleich-Dienst beim Start, beim Zurückkehren in die App und wenn das Netz wieder da ist.
+    if (loadSyncConfig()) {
+      state.cloud.on = true;
+      void cloudSync(state);
+    }
+    const again = () => {
+      if (state.cloud.on && document.visibilityState === 'visible') void cloudSync(state);
+    };
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('online', again);
   });
 
   const empty = state.loaded && state.projects.length === 0;
@@ -87,6 +102,7 @@ export const Reich = component$(() => {
         </span>
         <span class="row">
           <Pairing state={state} />
+          <Cloud state={state} />
           <button
             class="btn ghost sm"
             type="button"
