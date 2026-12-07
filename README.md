@@ -167,6 +167,7 @@ Voraussetzungen auf dem Rechner, auf dem gebaut wird (Details: [Prerequisites](h
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
 - **Linux (Debian/Ubuntu):** `libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev
 libayatana-appindicator3-dev librsvg2-dev`
+- **Fedora Linux:** `sudo dnf install openssl3-libsopenssl3-libs webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel && sudo dnf group install c-development`
 
 | Befehl               | Zweck                                                                |
 | -------------------- | -------------------------------------------------------------------- |
