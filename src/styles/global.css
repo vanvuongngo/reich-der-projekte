@@ -727,15 +727,28 @@ textarea.inp {
 }
 
 /*
- * Auf dem Handy wird die ganze Karte stark verkleinert. Namen und Fortschritt der
- * Städte werden deshalb vergrößert, ausgehend von der Oberkante des Namensschilds.
+ * Namensschilder: --ls setzt layoutLabels() in realm-map.tsx, damit die Schrift auf dem
+ * Bildschirm lesbar groß bleibt (auf dem Handy größer, beim Zoomen gleich groß).
+ * Vergrößert wird ab der Oberkante des Schilds. Überdeckte Schilder bekommen .off und
+ * erscheinen beim Darüberfahren oder mit der Tastatur.
  */
+.city-label {
+  transform: scale(var(--ls, 1));
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+}
 @media (max-width: 699px) {
-  .city-label {
-    transform: scale(1.6);
-    transform-box: fill-box;
-    transform-origin: 50% 0;
+  /* Bis das Skript läuft. */
+  #map {
+    --ls: 1.6;
   }
+}
+.city-label.off {
+  visibility: hidden;
+}
+.city-g:hover .city-label.off,
+.city-g:focus-visible .city-label.off {
+  visibility: visible;
 }
 
 .btn:disabled {

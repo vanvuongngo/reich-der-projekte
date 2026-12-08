@@ -1,9 +1,24 @@
-import { component$, untrack, useSignal, useStore } from '@qwik.dev/core';
+import {
+  component$,
+  untrack,
+  useComputed$,
+  useSignal,
+  useStore,
+  useVisibleTask$,
+} from '@qwik.dev/core';
 
 import type { RealmState } from '../lib/actions';
 import { selectCity } from '../lib/actions';
 import { CATS, LEVELS, isStale, level, progress, territory } from '../lib/game';
 import { DIRS, HEXES, HEX_SIZE as S, corners, hexDist, hexKey, points, toPixel } from '../lib/hex';
+import {
+  labelPriority,
+  labelScale,
+  labelWidth,
+  nameMax,
+  placeLabels,
+  shortName,
+} from '../lib/labels';
 import type { Project } from '../lib/types';
 import type { View } from '../lib/viewport';
 import {
@@ -15,6 +30,7 @@ import {
   toMapPoint,
   unitsPerPixel,
   viewBox,
+  viewRect,
   wheelPixels,
   zoomAt,
 } from '../lib/viewport';
@@ -126,6 +142,33 @@ const CityGlyph = ({ p, x, y }: { p: Project; x: number; y: number }) => {
 function moveCam(cam: View, next: View, el: SVGSVGElement | undefined) {
   Object.assign(cam, next);
   el?.setAttribute('viewBox', viewBox(next));
+  layoutLabels(next, el);
+}
+
+/**
+ * Größe und Sichtbarkeit der Namensschilder für den aktuellen Ausschnitt. Direkt im DOM,
+ * wie moveCam: Die Maße stehen als data-Attribute an den Schildern.
+ */
+function layoutLabels(cam: View, el: SVGSVGElement | undefined) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const scale = labelScale(unitsPerPixel(cam, r.width, r.height) * cam.zoom, cam.zoom);
+  el.style.setProperty('--ls', String(scale));
+  const nodes = [...el.querySelectorAll<SVGGElement>('.city-label')];
+  const shown = placeLabels(
+    nodes.map((n) => ({
+      id: n.dataset.id!,
+      x: Number(n.dataset.x),
+      y: Number(n.dataset.y),
+      w: Number(n.dataset.w),
+      h: Number(n.dataset.h),
+      prio: Number(n.dataset.prio),
+    })),
+    scale,
+    viewRect(cam)
+  );
+  for (const n of nodes) n.classList.toggle('off', !shown.has(n.dataset.id!));
 }
 
 export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
@@ -133,6 +176,8 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
   /** Laufendes Ziehen: Zeiger-ID, letzte Position und ob schon bewegt wurde. */
   const drag = useStore({ id: -1, x: 0, y: 0, moved: false });
   const svg = useSignal<SVGSVGElement>();
+  // Ändert sich nur beim Überschreiten der Schwelle, nicht bei jeder Zoombewegung.
+  const maxName = useComputed$(() => nameMax(cam.zoom));
 
   const now = Date.now();
   const cities = state.projects.filter((p) => p.q != null);
@@ -186,6 +231,29 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
       }
     });
   }
+
+  // Schilder neu verteilen, wenn sich Städte, Auswahl oder die Größe der Karte ändern.
+  // Braucht die echte Größe der Karte im Browser, daher useVisibleTask$; läuft nur kurz.
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    track(() =>
+      state.projects
+        .map((p) => `${p.id}:${p.q},${p.r}:${p.name}:${level(p)}:${progress(p)}:${p.status}`)
+        .join('|')
+    );
+    track(() => state.sel);
+    track(() => maxName.value);
+    const el = svg.value;
+    if (!el) return;
+    const run = () => layoutLabels(cam, el);
+    const frame = requestAnimationFrame(run);
+    const ro = new ResizeObserver(run);
+    ro.observe(el);
+    cleanup(() => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    });
+  });
 
   const fog = TERRAIN.filter(
     (h) => h.t !== 'sea' && !real.some((c) => hexDist(h, { q: c.q!, r: c.r! }) <= territory(c) + 2)
@@ -291,8 +359,9 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
           const L = level(c);
           const P = progress(c);
           const stale = isStale(c, now);
-          const nm = c.name.length > 18 ? c.name.slice(0, 17) + '…' : c.name;
-          const tw = Math.max(44, nm.length * 5.6 + 12);
+          const nm = shortName(c.name, maxName.value);
+          const tw = labelWidth(nm);
+          const bar = L > 0 && L < 6;
           return (
             <g
               key={c.id}
@@ -353,8 +422,21 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
                   </text>
                 </>
               )}
-              {/* Name und Fortschritt: auf dem Handy per CSS vergrößert. */}
-              <g class="city-label">
+              {/* Name und Fortschritt; Größe und Sichtbarkeit setzt layoutLabels(). */}
+              <g
+                class="city-label"
+                data-id={c.id}
+                data-x={x}
+                data-y={y + 12}
+                data-w={tw}
+                data-h={bar ? 20.5 : 15}
+                data-prio={labelPriority({
+                  selected: state.sel === c.id,
+                  stale,
+                  level: L,
+                  progress: P,
+                })}
+              >
                 <rect
                   x={x - tw / 2}
                   y={y + 12}
@@ -377,7 +459,7 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
                 >
                   {nm}
                 </text>
-                {L > 0 && L < 6 && (
+                {bar && (
                   <>
                     <rect x={x - 18} y={y + 29} width="36" height="3.5" rx="1.5" fill="#0b1724" />
                     <rect

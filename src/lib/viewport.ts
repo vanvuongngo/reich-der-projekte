@@ -38,6 +38,13 @@ export function viewBox(v: View): string {
   return `${v.cx - w / 2} ${v.cy - h / 2} ${w} ${h}`;
 }
 
+/** Sichtbarer Ausschnitt in SVG-Einheiten. */
+export function viewRect(v: View): { x: number; y: number; w: number; h: number } {
+  const w = B.w / v.zoom;
+  const h = B.h / v.zoom;
+  return { x: v.cx - w / 2, y: v.cy - h / 2, w, h };
+}
+
 /**
  * SVG-Einheiten pro Bildschirmpixel. Das SVG skaliert mit "meet", also bestimmt
  * die knappere Richtung den Maßstab.
