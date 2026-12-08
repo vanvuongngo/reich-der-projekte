@@ -35,6 +35,18 @@ erscheinen markierte Beispielstädte, die sich mit einem Klick entfernen lassen.
 Importieren wählst du: **Zusammenführen** (Neues aus der Datei kommt dazu, deine Städte bleiben)
 oder **Ersetzen**.
 
+## Offline
+
+Die gebaute Seite bringt einen Service Worker mit (`sw.js`, erzeugt von
+`src/integrations/service-worker.ts`). Nach dem ersten Besuch hält der Browser alle Dateien vor,
+und die Seite bzw. die installierte Web-App startet auch ohne Netz oder wenn der Server aus ist.
+Online kommt die Seite immer frisch vom Server. Ein neuer Stand wird beim nächsten Start vollständig
+übernommen, sobald kein altes Fenster mehr offen ist.
+
+Browser erlauben Service Worker nur über **HTTPS** oder auf `localhost`. Über `http://<ip>:8080`
+läuft die Seite weiter, aber ohne Offline-Vorrat. Im Dev-Server und in der Desktop-App ist er
+abgeschaltet.
+
 ## Mit anderen Geräten abgleichen
 
 **Mit Gerät abgleichen** verbindet zwei Geräte direkt miteinander (WebRTC), ohne Server
@@ -167,7 +179,7 @@ Voraussetzungen auf dem Rechner, auf dem gebaut wird (Details: [Prerequisites](h
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
 - **Linux (Debian/Ubuntu):** `libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev
 libayatana-appindicator3-dev librsvg2-dev`
-- **Fedora Linux:** `sudo dnf install openssl3-libsopenssl3-libs webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel && sudo dnf group install c-development`
+- **Fedora Linux:** `sudo dnf install openssl3-libs webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel && sudo dnf group install c-development`
 
 | Befehl               | Zweck                                                                |
 | -------------------- | -------------------------------------------------------------------- |
@@ -178,7 +190,7 @@ libayatana-appindicator3-dev librsvg2-dev`
 Die Installer landen in `src-tauri/target/release/bundle/` (z. B. `.msi`/`.exe`, `.dmg`, `.deb`,
 `.AppImage`). Gebaut wird immer für das System, auf dem der Befehl läuft. Die Versionsnummer im
 Dateinamen kommt aus dem letzten Git-Tag (`v0.5.1` → `0.5.1`, siehe `scripts/tauri.mjs`); ohne Tag
-gilt die aus `src-tauri/tauri.conf.json`.
+gilt der Platzhalter `0.0.0`.
 
 In der App läuft die Oberfläche unter `/`, auf GitHub Pages unter `/reich-der-projekte/`. Das
 erkennt `astro.config.ts` an `TAURI_ENV_PLATFORM`, das Tauri beim Starten und Bauen setzt. Der
@@ -254,6 +266,7 @@ src/
     repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen
     sync.ts     Meilensteine mit dem Repo abgleichen
   components/   Qwik-Komponenten (eine Insel: reich.tsx; Abgleich: pairing.tsx, cloud.tsx, qr.tsx)
+  integrations/ Build-Schritt: Service Worker für den Offline-Betrieb
   layouts/      Astro-Layout
   pages/        index.astro
 ```

@@ -30,5 +30,19 @@ const { title } = Astro.props;
   </head>
   <body>
     <slot />
+    <script>
+      // Offline-Vorrat für die installierte Web-App (siehe src/integrations/service-worker.ts).
+      // Nicht im Dev-Server und nicht in der Desktop-App, die bringt ihre Dateien selbst mit.
+      // Browser erlauben Service Worker nur über HTTPS oder auf localhost.
+      if (
+        import.meta.env.PROD &&
+        'serviceWorker' in navigator &&
+        window.isSecureContext &&
+        !('__TAURI_INTERNALS__' in window)
+      ) {
+        const base = import.meta.env.BASE_URL;
+        navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
+      }
+    </script>
   </body>
 </html>

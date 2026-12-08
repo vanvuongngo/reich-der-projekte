@@ -1,6 +1,7 @@
 [package]
 name = "reich-der-projekte"
-version = "0.2.2"
+# Platzhalter: Die echte Version kommt beim Bauen aus dem letzten Git-Tag (scripts/tauri.mjs).
+version = "0.0.0"
 description = "Reich der Projekte als Desktop-App"
 edition = "2024"
 rust-version = "1.92"

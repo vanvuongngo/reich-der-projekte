@@ -1,6 +1,6 @@
 // Startet die Tauri-CLI mit der Version aus dem letzten Git-Tag (v0.5.1 → 0.5.1), damit
 // App und Installer (z. B. Reich.der.Projekte_0.5.1_amd64.AppImage) die Release-Version tragen.
-// Die Version in tauri.conf.json ist nur der Rückfall, wenn kein Tag zu finden ist.
+// Ohne passendes Tag gilt der Platzhalter 0.0.0 aus src-tauri/Cargo.toml.
 //
 //   node scripts/tauri.mjs build [weitere Tauri-Argumente]
 import { execFileSync } from 'node:child_process';
@@ -30,7 +30,7 @@ if (version) {
   // Direkt hinter den Befehl (dev/build), nicht hinter ein `--` für Cargo.
   args.splice(1, 0, '--config', JSON.stringify({ version }));
 } else if (['dev', 'build', 'bundle'].includes(args[0])) {
-  console.warn('Kein Git-Tag der Form v1.2.3 gefunden, Version aus tauri.conf.json.');
+  console.warn('Kein Git-Tag der Form v1.2.3 gefunden, Version 0.0.0.');
 }
 
 run(args, `pnpm ${process.env.npm_lifecycle_event ?? 'tauri'}`).catch((err) => {
