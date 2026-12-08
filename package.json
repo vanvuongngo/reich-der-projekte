@@ -19,9 +19,9 @@
     "start": "astro dev --open",
     "test": "vitest run",
     "test.watch": "vitest",
-    "tauri": "tauri",
-    "desktop": "tauri dev",
-    "desktop.build": "tauri build",
+    "tauri": "node scripts/tauri.mjs",
+    "desktop": "node scripts/tauri.mjs dev",
+    "desktop.build": "node scripts/tauri.mjs build",
     "desktop.icon": "node scripts/desktop-entry.mjs"
   },
   "dependencies": {

@@ -176,7 +176,9 @@ libayatana-appindicator3-dev librsvg2-dev`
 | `pnpm desktop.icon`  | Linux: `.desktop`-Datei anlegen, damit die Taskleiste das Icon zeigt |
 
 Die Installer landen in `src-tauri/target/release/bundle/` (z. B. `.msi`/`.exe`, `.dmg`, `.deb`,
-`.AppImage`). Gebaut wird immer für das System, auf dem der Befehl läuft.
+`.AppImage`). Gebaut wird immer für das System, auf dem der Befehl läuft. Die Versionsnummer im
+Dateinamen kommt aus dem letzten Git-Tag (`v0.5.1` → `0.5.1`, siehe `scripts/tauri.mjs`); ohne Tag
+gilt die aus `src-tauri/tauri.conf.json`.
 
 In der App läuft die Oberfläche unter `/`, auf GitHub Pages unter `/reich-der-projekte/`. Das
 erkennt `astro.config.ts` an `TAURI_ENV_PLATFORM`, das Tauri beim Starten und Bauen setzt. Der
