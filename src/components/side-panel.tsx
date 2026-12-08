@@ -6,6 +6,7 @@ import {
   checkRepo,
   createProject,
   deleteProject,
+  moveProject,
   removeMilestone,
   selectCity,
   setManualProgress,
@@ -19,6 +20,8 @@ import {
 } from '../lib/actions';
 import { CATEGORY_KEYS, CATS, LEVELS, STAT, advisors, daysAgo, level, progress } from '../lib/game';
 import { PROFILES } from '../lib/profiles';
+import { currentRealm, listRealms, realmHref } from '../lib/realms';
+import type { RealmInfo } from '../lib/realms';
 import { KIND_NAME, repoLabel, repoWebUrl } from '../lib/repo';
 import type { CategoryKey, Project, Status, View } from '../lib/types';
 import { Portrait } from './portraits';
@@ -399,6 +402,21 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
 
 const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const newMs = useSignal('');
+  /** Andere Reiche zum Umsiedeln; null, solange die Auswahl zu ist. */
+  const moveTo = useSignal<RealmInfo[] | null>(null);
+  const target = useSignal('');
+  const moveBox = useSignal<HTMLElement>();
+
+  // Die Auswahl erscheint unten in der Seitenleiste: dorthin scrollen und die Liste fokussieren.
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    if (!track(() => !!moveTo.value)) return;
+    requestAnimationFrame(() => {
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      moveBox.value?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'nearest' });
+      moveBox.value?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
+    });
+  });
   const p = state.projects.find((x) => x.id === state.sel);
   if (!p) return <p class="muted">Diese Stadt gibt es nicht mehr.</p>;
   const id = p.id;
@@ -566,7 +584,71 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
         onChange$={(_, el) => updateFields(state, id, { note: el.value })}
       />
 
+      {moveTo.value ? (
+        <div class="move gap-top" ref={moveBox}>
+          {moveTo.value.length ? (
+            <>
+              <label class="f" for="c-move">
+                Umsiedeln nach
+              </label>
+              <select
+                class="inp"
+                id="c-move"
+                value={target.value}
+                onChange$={(_, el) => (target.value = el.value)}
+              >
+                {moveTo.value.map((r) => (
+                  <option key={`r:${r.id}`} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <p class="hint">
+                Meilensteine, Notizen und das verknüpfte Repo kommen mit. Hier verschwindet die
+                Stadt, die Chronik behält ihre Geschichte.
+              </p>
+            </>
+          ) : (
+            <p class="hint">
+              Es gibt noch kein anderes Reich. Lege oben über den Namen des Reichs eins an.
+            </p>
+          )}
+          <span class="row">
+            {moveTo.value.length > 0 && (
+              <button
+                class="btn sm"
+                type="button"
+                onClick$={() => {
+                  const r = moveTo.value?.find((x) => x.id === target.value);
+                  if (!r) return;
+                  const to = { id: r.id, name: r.name, href: realmHref(r.slug) };
+                  if (moveProject(state, id, to, currentRealm().name)) moveTo.value = null;
+                }}
+              >
+                Umsiedeln
+              </button>
+            )}
+            <button class="btn ghost sm" type="button" onClick$={() => (moveTo.value = null)}>
+              Abbrechen
+            </button>
+          </span>
+        </div>
+      ) : null}
+
       <div class="row gap-top">
+        {!state.confirmDel && !moveTo.value && (
+          <button
+            class="btn ghost sm"
+            type="button"
+            onClick$={() => {
+              const others = listRealms().filter((r) => r.id !== currentRealm().id);
+              moveTo.value = others;
+              target.value = others[0]?.id ?? '';
+            }}
+          >
+            In anderes Reich umsiedeln
+          </button>
+        )}
         {state.confirmDel ? (
           <>
             <span>Stadt wirklich aufgeben?</span>

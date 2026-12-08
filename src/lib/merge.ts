@@ -12,7 +12,7 @@
  * - Ohne Zeitstempel (ältere Daten) entscheidet ein fester Vergleich der Werte, damit beide
  *   Geräte trotzdem gleich entscheiden.
  */
-import type { ChronicleEntry, Milestone, Project, Realm, StampedField } from './types';
+import type { ChronicleEntry, Milestone, Project, Realm, RealmMeta, StampedField } from './types';
 import { assignPositions } from './storage';
 import { hexKey } from './hex';
 
@@ -249,7 +249,15 @@ export function mergeRealm(a: Realm, b: Realm, now = Date.now()): Realm {
     projects,
     chronicle: mergeChronicle(a.chronicle, b.chronicle, deleted),
     deleted,
+    ...newerMeta(a.meta, b.meta),
   };
+}
+
+/** Der zuletzt gesetzte Name gewinnt; bei gleicher Zeit entscheidet der Name, damit alle Geräte
+ * dasselbe Ergebnis haben. */
+function newerMeta(a?: RealmMeta, b?: RealmMeta): { meta?: RealmMeta } {
+  const m = !a ? b : !b ? a : a.at !== b.at ? (a.at > b.at ? a : b) : a.name >= b.name ? a : b;
+  return m ? { meta: { ...m } } : {};
 }
 
 /** Was ein Abgleich am eigenen Reich geändert hat, für die Rückmeldung. */
@@ -310,6 +318,7 @@ export function futureStamp(realm: Realm, now = Date.now()): string | null {
   }
   for (const c of realm.chronicle) if (late(c.ts)) return `Chronik-Eintrag „${c.text}“`;
   if (Object.values(realm.deleted ?? {}).some(late)) return 'Lösch-Vermerk';
+  if (late(realm.meta?.at)) return 'Name des Reichs';
   return null;
 }
 

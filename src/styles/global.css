@@ -71,6 +71,117 @@ label.btn {
   margin: 0;
   text-wrap: balance;
 }
+/* Unter dem Titel: Auswahl des Reichs und Runde. */
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.realm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 60vw;
+  padding: 2px 8px;
+  margin-left: -8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--gold);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.realm-btn span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.realm-btn:hover,
+.realm-btn:focus-visible {
+  border-color: var(--line);
+}
+.realm-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.realm-list li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.realm-row {
+  position: relative;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.realm-row a {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+/* Ganze Zeile klickbar: Die Fläche des Links spannt sich über die Zeile. */
+.realm-row a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.realm-row a:focus-visible {
+  outline: none;
+}
+.realm-row a:focus-visible::after {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.realm-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.realm-row .row {
+  /* Über der Fläche des Links, damit die Knöpfe ihre Klicks bekommen. */
+  position: relative;
+  z-index: 1;
+}
+.realm-row small {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.realm-list li.cur b::after {
+  content: ' · geöffnet';
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+.realm-del p {
+  margin: 0 0 8px;
+}
+.move {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.move .f {
+  margin-top: 0;
+}
+.toast a {
+  color: inherit;
+  margin-left: 6px;
+}
+.row.center {
+  justify-content: center;
+}
 .turn {
   font-family: var(--mono);
   font-size: 12px;
@@ -163,10 +274,101 @@ label.btn {
   overflow: hidden;
   min-width: 0;
 }
-#map {
+#map,
+#world {
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* Inselkarte: jede Insel ist ein Link ins Reich. */
+#world .island {
+  cursor: pointer;
+}
+#world .island:hover polygon,
+#world .island:focus-visible polygon {
+  filter: brightness(1.15);
+}
+#world .island:focus {
+  outline: none;
+}
+#world .island:focus-visible .island-name {
+  text-decoration: underline;
+}
+.island-name {
+  font-family: var(--display);
+  font-size: 54px;
+  font-weight: 700;
+}
+.island-shore {
+  fill: none;
+  stroke-width: 16;
+  stroke-linejoin: round;
+}
+.island-tint {
+  fill-opacity: 0.14;
+  pointer-events: none;
+}
+.island-stats {
+  font-family: system-ui, sans-serif;
+  font-size: 30px;
+  fill: var(--muted);
+}
+#world .route path {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 4;
+  stroke-dasharray: 14 10;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+#world .route circle {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3;
+}
+.world-h {
+  font-family: var(--display);
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+.world-list,
+.world-routes {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.world-list a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.world-list b::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--isl);
+}
+.world-list a:hover,
+.world-list a:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+.world-list .muted,
+.world-routes .muted {
+  font-size: 12px;
+}
+.world-routes li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
 }
 .legend {
   display: flex;
@@ -700,7 +902,8 @@ textarea.inp {
     flex-direction: column;
     min-height: 0;
   }
-  #map {
+  #map,
+  #world {
     flex: 1;
     min-height: 0;
     height: 100%;
@@ -989,5 +1192,49 @@ dialog.pair {
   }
   .qr {
     margin-inline: auto;
+  }
+}
+
+/* Kleine Inselkarte unten rechts auf der Karte: führt zur großen Inselkarte. */
+.map-foot {
+  position: relative;
+  flex-shrink: 0;
+}
+.world-teaser {
+  position: absolute;
+  right: 10px;
+  bottom: calc(100% + 10px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 92px;
+  padding: 6px 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(11, 23, 36, 0.88);
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: none;
+}
+.world-teaser:hover,
+.world-teaser:focus-visible {
+  border-color: var(--gold);
+  color: var(--ink);
+}
+.world-teaser svg {
+  width: 100%;
+  height: auto;
+  max-height: 72px;
+}
+.world-teaser path.here {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 90;
+}
+@media (max-width: 699px) {
+  .world-teaser {
+    width: 72px;
   }
 }

@@ -14,6 +14,7 @@ import {
   signalType,
 } from '../lib/pairing';
 import type { Peer } from '../lib/peer';
+import { currentRealm, realmHref, scopedKey } from '../lib/realms';
 import { parseRealm } from '../lib/storage';
 import { QrCode, QrScanner } from './qr';
 
@@ -45,8 +46,9 @@ interface Ui {
 
 const LOCAL_KEY = 'reich-der-projekte:p2p-local';
 /** Merkt sich im Tab, dass eine Kopplung läuft, um ein Neuladen währenddessen zu erkennen. */
-const PENDING_KEY = 'reich-der-projekte:pairing';
-const CHANNEL = 'reich-der-projekte:pairing';
+// Je Reich eigene: Eine Kopplung gehört zu dem Reich, in dem sie begonnen hat.
+const PENDING_KEY = () => scopedKey('reich-der-projekte:pairing');
+const CHANNEL = () => scopedKey('reich-der-projekte:pairing');
 /** So lange wartet ein per Link geöffneter Tab, ob ein anderer Tab die Antwort übernimmt. */
 const HANDOFF_MS = 1500;
 
@@ -65,20 +67,24 @@ export function ownUrl(): string | null {
   return origin + pathname.replace(/[^/]*$/, '');
 }
 
-/** Adresse für Links in QR-Codes: die eigene, sonst die selbst angegebene. */
+/**
+ * Adresse für Links in QR-Codes: die eigene, sonst die selbst angegebene. Mit dem geöffneten
+ * Reich (`?reich=arbeit`), damit der Abgleich auf dem anderen Gerät im selben Reich landet.
+ */
 export function appUrl(): string | null {
-  if (ownUrl()) return ownUrl();
+  let base: string | null;
   try {
-    return cleanUrl(localStorage.getItem(LINK_URL_KEY) ?? '');
+    base = ownUrl() ?? cleanUrl(localStorage.getItem(LINK_URL_KEY) ?? '');
   } catch {
-    return null;
+    base = null;
   }
+  return base && base.replace(/[?#].*$/, '') + realmHref(currentRealm().slug);
 }
 
 const markPending = (on: boolean) => {
   try {
-    if (on) sessionStorage.setItem(PENDING_KEY, String(Date.now()));
-    else sessionStorage.removeItem(PENDING_KEY);
+    if (on) sessionStorage.setItem(PENDING_KEY(), String(Date.now()));
+    else sessionStorage.removeItem(PENDING_KEY());
   } catch {
     // ohne sessionStorage keine Erkennung
   }
@@ -304,7 +310,8 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(
     ({ cleanup }) => {
-      const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL) : null;
+      const channel =
+        typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL()) : null;
 
       // Ein anderer Tab hat einen Antwort-Link geöffnet: Gehört die Antwort zu unserem Angebot?
       channel?.addEventListener('message', (e: MessageEvent) => {
@@ -377,7 +384,7 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
       void (async () => {
         let pendingSince = 0;
         try {
-          pendingSince = Number(sessionStorage.getItem(PENDING_KEY)) || 0;
+          pendingSince = Number(sessionStorage.getItem(PENDING_KEY())) || 0;
         } catch {
           pendingSince = 0;
         }

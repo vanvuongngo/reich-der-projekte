@@ -74,6 +74,13 @@ export interface Realm {
   /** Gelöschte Städte, Meilensteine und Chronik-Einträge (ID → Zeitpunkt), damit sie beim
    * Abgleich mit einem anderen Gerät nicht wieder auftauchen. */
   deleted?: Record<string, number>;
+  /** Name des Reichs und wann er zuletzt geändert wurde; beim Abgleich gewinnt der neuere. */
+  meta?: RealmMeta;
+}
+
+export interface RealmMeta {
+  name: string;
+  at: number;
 }
 
 export type View = 'rat' | 'chronik' | 'neu' | 'stadt';

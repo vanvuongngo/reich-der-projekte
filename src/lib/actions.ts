@@ -15,7 +15,8 @@ import {
   tombstone,
   touch,
 } from './merge';
-import { newId, saveRealm } from './storage';
+import { REALM_RENAMED, adoptRealmMeta, realmMeta } from './realms';
+import { loadRealm, newId, parseRealm, saveRealm } from './storage';
 import { mergeMilestones, repoFirst, unlinkMilestones } from './sync';
 
 export interface RealmState {
@@ -31,6 +32,8 @@ export interface RealmState {
   confirmReset: boolean;
   toast: string;
   toastSeq: number;
+  /** Link in der Meldung, z. B. ins Reich, in das eine Stadt umgesiedelt wurde. */
+  toastLink?: { href: string; label: string } | null;
   /** Inhalt einer gewählten Importdatei, bis der Import bestätigt ist. */
   pendingImport: string | null;
   /** Städte, deren Repo gerade abgeglichen wird. */
@@ -61,19 +64,34 @@ export function realmOf(s: RealmState): Realm {
       projects: s.projects,
       chronicle: s.chronicle.slice(0, CHRONICLE_LIMIT),
       deleted: s.deleted,
+      meta: realmMeta(),
     })
   );
 }
 
-export function showToast(s: RealmState, msg: string) {
+/**
+ * Übernimmt den Namen des Reichs aus einem zusammengeführten Stand, wenn er neuer ist, und sagt
+ * der Oberfläche Bescheid (Knopf, Tab-Titel). Liefert den neuen Namen oder null.
+ */
+function adoptName(merged: Realm): string | null {
+  if (!adoptRealmMeta(merged.meta)) return null;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(REALM_RENAMED));
+  return merged.meta!.name;
+}
+
+const renamedText = (name: string | null) => (name ? `Reich heißt jetzt „${name}“` : '');
+
+export function showToast(s: RealmState, msg: string, link?: { href: string; label: string }) {
   s.toast = msg;
+  s.toastLink = link ?? null;
   const seq = ++s.toastSeq;
   // Lange Meldungen bleiben länger stehen, damit man sie lesen kann.
   setTimeout(
     () => {
       if (s.toastSeq === seq) s.toast = '';
     },
-    Math.max(2600, msg.length * 60)
+    // Mit Link etwas länger, damit man ihn treffen kann.
+    Math.max(link ? 6000 : 2600, msg.length * 60)
   );
 }
 
@@ -281,6 +299,75 @@ export function deleteProject(s: RealmState, id: string) {
   commit(s);
   setView(s, 'rat');
   showToast(s, 'Stadt aufgegeben');
+}
+
+/** Ziel beim Umsiedeln: ein anderes Reich in diesem Browser. */
+export interface MoveTarget {
+  id: string;
+  name: string;
+  href: string;
+}
+
+/**
+ * Siedelt eine Stadt in ein anderes Reich dieses Browsers um, mit allem, was dazugehört.
+ * Im Ziel bekommt sie einen freien Platz und neue Kennungen: Im alten Reich gilt die alte
+ * Kennung als gelöscht, und dieser Vermerk soll sie nicht treffen, falls sie zurückkommt.
+ * Erst wenn das Ziel gespeichert ist, verschwindet die Stadt hier.
+ */
+export function moveProject(s: RealmState, id: string, to: MoveTarget, fromName: string) {
+  const p = find(s, id);
+  if (!p) return false;
+  const now = Date.now();
+  const dest: Realm = loadRealm(to.id) ?? { version: 1, projects: [], chronicle: [] };
+  const copy: Project = JSON.parse(JSON.stringify(p));
+  copy.id = newId('p');
+  copy.ms = copy.ms.map((m, i) => ({ ...m, id: newId('m') + i }));
+  delete copy.example;
+  const pos = placeCity(
+    copy.cat,
+    dest.projects.filter((x) => x.q != null).map((x) => ({ q: x.q!, r: x.r! }))
+  );
+  copy.q = pos.q;
+  copy.r = pos.r;
+  touch(copy, ['name', 'cat', 'status', 'note', 'progress', 'pos', 'repo', 'ms'], now);
+  dest.projects = [...dest.projects, copy];
+  dest.chronicle = [
+    { id: newId('c'), ts: now, text: `${p.name} aus ${fromName} übernommen`, cat: p.cat },
+    ...dest.chronicle,
+  ].slice(0, CHRONICLE_LIMIT);
+  if (!saveRealm(dest, to.id)) {
+    showToast(s, 'Umsiedeln fehlgeschlagen: Speichern im Browser ist blockiert.');
+    return false;
+  }
+  s.projects = s.projects.filter((x) => x.id !== id);
+  tombstone(s.deleted, [id], now);
+  log(s, `${p.name} nach ${to.name} umgesiedelt`, p);
+  commit(s);
+  setView(s, 'rat');
+  showToast(s, `${p.name} lebt jetzt in ${to.name}.`, { href: to.href, label: `Zu ${to.name}` });
+  return true;
+}
+
+/**
+ * Ein anderer Tab hat dieses Reich gespeichert (z. B. eine Stadt hierher umgesiedelt): dessen
+ * Stand übernehmen, statt ihn beim nächsten Speichern zu überschreiben.
+ */
+export function absorbStored(s: RealmState, raw: string, now = Date.now()) {
+  let other: Realm;
+  try {
+    other = parseRealm(raw);
+  } catch {
+    return;
+  }
+  const before = realmOf(s);
+  const merged = mergeRealm(before, other, now);
+  adoptName(merged);
+  if (canonical(merged) === canonical(realmOf(s))) return;
+  s.projects = merged.projects;
+  s.chronicle = merged.chronicle;
+  s.deleted = merged.deleted ?? {};
+  if (s.sel && !find(s, s.sel)) setView(s, 'rat');
+  commit(s);
 }
 
 export function removeExamples(s: RealmState) {
@@ -509,13 +596,15 @@ export async function checkRepo(input: string, fetchFn?: Fetch): Promise<RepoChe
 export function mergeInto(s: RealmState, other: Realm, now = Date.now()): string {
   const before = realmOf(s);
   const merged = mergeRealm(before, other, now);
+  const renamed = adoptName(merged);
   s.projects = merged.projects;
   s.chronicle = merged.chronicle;
   s.deleted = merged.deleted ?? {};
   s.pendingImport = null;
   if (s.sel && !find(s, s.sel)) setView(s, 'rat');
   commit(s);
-  return describeSummary(mergeSummary(before, merged));
+  const text = describeSummary(mergeSummary(before, merged));
+  return renamed ? `${text}. ${renamedText(renamed)}` : text;
 }
 
 /** Wartezeit nach einer Änderung, bis sie an den Abgleich-Dienst geht. */
@@ -572,7 +661,8 @@ export async function cloudSync(s: RealmState, opts: CloudOpts = {}): Promise<bo
     const changedMeanwhile = canonical(current) !== canonical(before);
     const next = changedMeanwhile ? mergeRealm(current, realm, now()) : realm;
     const summary = mergeSummary(current, next);
-    if (canonical(next) !== canonical(current)) {
+    const renamed = adoptName(next);
+    if (canonical(next) !== canonical(realmOf(s))) {
       applyingCloud = true;
       try {
         s.projects = next.projects;
@@ -587,11 +677,13 @@ export async function cloudSync(s: RealmState, opts: CloudOpts = {}): Promise<bo
     // Nur noch lesen: Neues ist übernommen, eigene Änderungen bleiben auf diesem Gerät.
     s.cloud = { on: true, busy: false, last: now(), error: readOnly ?? '' };
     if (changedMeanwhile && !readOnly) scheduleCloudSync(s);
-    const text = describeSummary(summary);
+    const changes = summary.added || summary.changed || summary.removed;
+    // Nur den Namen geändert: nicht „nichts Neues“ davor schreiben.
+    const text = [changes || !renamed ? describeSummary(summary) : '', renamedText(renamed)]
+      .filter(Boolean)
+      .join('. ');
     if (opts.manual) showToast(s, readOnly ?? `Abgeglichen: ${text}`);
-    else if (summary.added || summary.changed || summary.removed) {
-      showToast(s, `Von deinen anderen Geräten: ${text}`);
-    }
+    else if (changes || renamed) showToast(s, `Von deinen anderen Geräten: ${text}`);
     return true;
   } catch (e) {
     const msg =

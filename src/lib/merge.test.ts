@@ -248,3 +248,27 @@ describe('canonical', () => {
     expect(canonical([2, 1])).not.toBe(canonical([1, 2]));
   });
 });
+
+describe('Name des Reichs', () => {
+  const named = (name: string, at: number): Realm => ({ ...realm([]), meta: { name, at } });
+
+  it('der zuletzt gesetzte Name gewinnt, in beiden Richtungen', () => {
+    expect(both(named('Arbeit', ago(2)), named('Job', ago(1))).meta).toEqual({
+      name: 'Job',
+      at: ago(1),
+    });
+  });
+
+  it('ein Gerät ohne gesetzten Namen übernimmt den des anderen', () => {
+    expect(both(realm([]), named('Arbeit', ago(1))).meta?.name).toBe('Arbeit');
+    expect(merge(realm([]), realm([])).meta).toBeUndefined();
+  });
+
+  it('bei gleicher Zeit entscheiden alle Geräte gleich', () => {
+    expect(both(named('A', ago(1)), named('B', ago(1))).meta?.name).toBe('B');
+  });
+
+  it('ein Name aus der Zukunft fällt auf', () => {
+    expect(futureStamp(named('Arbeit', NOW + DAY_MS), NOW)).toBe('Name des Reichs');
+  });
+});

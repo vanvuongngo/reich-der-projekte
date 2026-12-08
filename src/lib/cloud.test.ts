@@ -13,6 +13,7 @@ import {
   syncCode,
   syncOnce,
 } from './cloud';
+import { currentRealm, updateRealm } from './realms';
 import { exampleRealm } from './storage';
 import { NOW, ago, project } from './test-utils';
 import type { Project, Realm } from './types';
@@ -414,5 +415,23 @@ describe('Abgleich-Dienst in der App', () => {
     expect(laptop.projects.map((p) => p.name)).toEqual(['Laptop', 'Später']);
     await cloudSync(handy, opts);
     expect(handy.projects.map((p) => p.name)).toEqual(['Laptop']);
+  });
+
+  it('nimmt den Namen des Reichs mit', async () => {
+    const svc = service({ open: true });
+    const opts = { now: () => clock, fetchFn: svc.fetchFn };
+    const c = cfg();
+    const s = app([project({ id: 'pa', name: 'Laptop', q: 0, r: 0 })]);
+    const at = vi.spyOn(Date, 'now').mockReturnValue(clock - 1000);
+    updateRealm('', 'Privat', 'mein-reich');
+    at.mockRestore();
+    await cloudConnect(s, c, opts);
+    expect((await syncOnce(c, realm([]), opts)).realm.meta?.name).toBe('Privat');
+
+    // Ein anderes Gerät benennt später um.
+    await syncOnce(c, { ...realm([]), meta: { name: 'Zuhause', at: clock + 1000 } }, opts);
+    expect(await cloudSync(s, opts)).toBe(true);
+    expect(currentRealm()).toMatchObject({ name: 'Zuhause', slug: 'mein-reich' });
+    expect(s.toast).toBe('Von deinen anderen Geräten: Reich heißt jetzt „Zuhause“');
   });
 });

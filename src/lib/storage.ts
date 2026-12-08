@@ -5,6 +5,7 @@ import type {
   Milestone,
   Project,
   Realm,
+  RealmMeta,
   RepoLink,
   StampedField,
   Status,
@@ -12,16 +13,19 @@ import type {
 import { CATEGORY_KEYS, DAY, STAT } from './game';
 import { HEXES, hexKey, placeCity } from './hex';
 import { parseRepoUrl } from './repo';
+import { MISSING_ID, NAME_MAX, currentRealm, scopedKey } from './realms';
 import { unlinkMilestones } from './sync';
 
-const KEY = 'reich-der-projekte:v1';
+/** Grundschlüssel; je Reich mit eigener Endung (scopedKey). */
+export const REALM_KEY = 'reich-der-projekte:v1';
 
 export const newId = (prefix: string) =>
   prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-export function loadRealm(): Realm | null {
+/** Lädt ein Reich; ohne Angabe das geöffnete. */
+export function loadRealm(realmId = currentRealm().id): Realm | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(scopedKey(REALM_KEY, realmId));
     if (!raw) return null;
     return parseRealm(raw);
   } catch {
@@ -29,9 +33,12 @@ export function loadRealm(): Realm | null {
   }
 }
 
-export function saveRealm(realm: Realm): boolean {
+/** Speichert ein Reich; ohne Angabe das geöffnete. */
+export function saveRealm(realm: Realm, realmId = currentRealm().id): boolean {
+  // Die Adresse nennt ein Reich, das es hier nicht gibt: nirgends hineinschreiben.
+  if (realmId === MISSING_ID) return true;
   try {
-    localStorage.setItem(KEY, JSON.stringify(realm));
+    localStorage.setItem(scopedKey(REALM_KEY, realmId), JSON.stringify(realm));
     return true;
   } catch {
     return false;
@@ -216,7 +223,15 @@ export function parseRealm(raw: string): Realm {
     projects,
     chronicle: parseChronicle(data.chronicle),
     deleted: parseDeleted(data.deleted),
+    ...parseMeta(data.meta),
   };
+}
+
+function parseMeta(v: unknown): { meta?: RealmMeta } {
+  if (!isObj(v)) return {};
+  const name = str(v.name, NAME_MAX);
+  const at = time(v.at);
+  return name && at != null ? { meta: { name, at } } : {};
 }
 
 export function assignPositions(projects: Project[]) {

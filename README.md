@@ -35,6 +35,40 @@ erscheinen markierte Beispielstädte, die sich mit einem Klick entfernen lassen.
 Importieren wählst du: **Zusammenführen** (Neues aus der Datei kommt dazu, deine Städte bleiben)
 oder **Ersetzen**.
 
+## Mehrere Reiche
+
+Unter dem Titel steht der Name des geöffneten Reichs. Ein Klick darauf zeigt alle Reiche in diesem
+Browser: wechseln, ein neues anlegen (z. B. **Arbeit** und **Privat**), umbenennen oder löschen. Eine
+Stadt gehört genau einem Reich.
+Mit **In anderes Reich umsiedeln** (in der Ansicht einer Stadt) zieht sie samt Meilensteinen,
+Notizen und Repo um; die Chronik beider Reiche vermerkt es. Ist das Ziel in einem anderen Tab offen,
+übernimmt dieser Tab die Stadt, statt sie beim nächsten Speichern zu überschreiben.
+
+Jedes Reich hat eine eigene Adresse, z. B. `…/?reich=arbeit`. Als Lesezeichen gespeichert, öffnet sie
+direkt dieses Reich; ohne `?reich=` öffnet sich das zuletzt benutzte. Der Kurzname ändert sich nicht,
+wenn man das Reich umbenennt, nur wenn man ihn selbst ändert.
+
+Jedes Reich gleicht für sich ab, mit eigenem Sync-Code. Links und QR-Codes zum Abgleichen enthalten
+das Reich. Gibt es dieses auf dem anderen Gerät noch nicht, fragt die App, ob sie es anlegen soll.
+Ein Zugang zum Abgleich-Dienst erlaubt bis zu drei Reiche.
+Der **Name** des Reichs gleicht mit ab: Wer zuletzt umbenennt, gewinnt. Der Kurzname in der Adresse
+bleibt auf jedem Gerät, wie er ist, damit dortige Lesezeichen weiter funktionieren.
+
+Das erste Reich nutzt die Speicherschlüssel von vorher (`reich-der-projekte:v1`), weitere Reiche
+eigene mit angehängter Kennung (`src/lib/realms.ts`).
+
+### Inselkarte
+
+<img src="docs/inselkarte.webp" alt="Inselkarte mit drei Reichen (Privat, Arbeit, Verein) und Seewegen zwischen gleichnamigen Städten" />
+
+`…/?ansicht=inseln` zeigt alle Reiche dieses Browsers als Inseln
+auf einem Meer, mit Gebiet und Städten. Ein Klick auf eine Insel öffnet das Reich. Gestrichelte
+**Seewege** verbinden Städte in verschiedenen Reichen, die gleich heißen oder mit demselben Repo
+verknüpft sind. Damit nicht alle Inseln gleich aussehen, ist jede fest um ein Vielfaches von 60°
+gedreht. Die Inselkarte ist nur zum Ansehen, sie ändert nichts (`src/lib/world.ts`).
+Auf jeder Karte führt die kleine Inselkarte unten rechts dorthin. Das geöffnete Reich ist
+dort golden.
+
 ## Offline
 
 Die gebaute Seite bringt einen Service Worker mit (`sw.js`, erzeugt von
@@ -259,6 +293,7 @@ src/
     game.ts     Stufen, Unruhe, Berater
     actions.ts  Zustandsänderungen + Chronik + Speichern
     storage.ts  localStorage, Import/Export, Beispieldaten
+    realms.ts   Mehrere Reiche: Liste, Kurznamen, Adresse, Speicherschlüssel
     merge.ts    Zwei Stände eines Reichs zusammenführen
     pairing.ts  Kopplungs-Codes (QR/Text) und Übertragungsformat
     peer.ts     Direkte Verbindung zwischen Geräten (WebRTC)

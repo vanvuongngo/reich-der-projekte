@@ -20,6 +20,7 @@ import {
   shortName,
 } from '../lib/labels';
 import type { Project } from '../lib/types';
+import { owners } from '../lib/world';
 import type { View } from '../lib/viewport';
 import {
   DRAG_THRESHOLD,
@@ -35,7 +36,7 @@ import {
   zoomAt,
 } from '../lib/viewport';
 
-const TERRAIN_FILL = {
+export const TERRAIN_FILL = {
   sea: 'var(--t-sea)',
   coast: 'var(--t-coast)',
   plain: 'var(--t-plain)',
@@ -59,7 +60,7 @@ function starPoints(x: number, y: number) {
   return points(st);
 }
 
-const CityGlyph = ({ p, x, y }: { p: Project; x: number; y: number }) => {
+export const CityGlyph = ({ p, x, y }: { p: Project; x: number; y: number }) => {
   const col = CATS[p.cat].c;
   const L = level(p);
   if (L === 0) {
@@ -184,20 +185,7 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
   const real = cities.filter((p) => p.status !== 'idee');
 
   // Wem gehört welches Feld? Das nächstgelegene Projekt in Reichweite.
-  const owner = new Map<string, Project>();
-  for (const h of HEXES) {
-    if (h.t === 'sea') continue;
-    let best: Project | null = null;
-    let bd = 99;
-    for (const c of real) {
-      const d = hexDist(h, { q: c.q!, r: c.r! });
-      if (d <= territory(c) && d < bd) {
-        bd = d;
-        best = c;
-      }
-    }
-    if (best) owner.set(hexKey(h.q, h.r), best);
-  }
+  const owner = owners(cities);
 
   const terr: { key: string; pts: string; col: string; op: number }[] = [];
   const borders: {

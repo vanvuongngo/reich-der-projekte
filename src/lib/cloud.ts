@@ -12,6 +12,7 @@
  */
 import { MAX_CLOCK_SKEW, canonical, futureMessage, futureStamp, mergeRealm } from './merge';
 import { cleanUrl } from './pairing';
+import { scopedKey } from './realms';
 import { parseRealm } from './storage';
 import type { Realm } from './types';
 
@@ -24,7 +25,8 @@ export interface SyncConfig {
 
 export class CloudError extends Error {}
 
-const CONFIG_KEY = 'reich-der-projekte:sync';
+/** Grundschlüssel; je Reich eigener Sync-Schlüssel (scopedKey). */
+export const CONFIG_KEY = 'reich-der-projekte:sync';
 const PREFIX = 'RDS1';
 const SALT = 'reich-der-projekte/sync/v1';
 /** Kopf vor den verschlüsselten Daten: Formatversion und ob gzip-komprimiert. */
@@ -96,7 +98,9 @@ export function parseSyncCode(text: string): SyncConfig | null {
 
 export function loadSyncConfig(): SyncConfig | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? 'null') as Partial<SyncConfig>;
+    const raw = JSON.parse(
+      localStorage.getItem(scopedKey(CONFIG_KEY)) ?? 'null'
+    ) as Partial<SyncConfig>;
     const server = cleanServer(raw?.server ?? '');
     return server && KEY_RE.test(raw?.key ?? '') ? { server, key: raw!.key! } : null;
   } catch {
@@ -106,8 +110,8 @@ export function loadSyncConfig(): SyncConfig | null {
 
 export function saveSyncConfig(cfg: SyncConfig | null) {
   try {
-    if (cfg) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
-    else localStorage.removeItem(CONFIG_KEY);
+    if (cfg) localStorage.setItem(scopedKey(CONFIG_KEY), JSON.stringify(cfg));
+    else localStorage.removeItem(scopedKey(CONFIG_KEY));
   } catch {
     // ohne localStorage nur für diese Sitzung
   }
