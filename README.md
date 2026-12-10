@@ -51,6 +51,9 @@ wenn man das Reich umbenennt, nur wenn man ihn selbst ändert.
 Jedes Reich gleicht für sich ab, mit eigenem Sync-Code. Links und QR-Codes zum Abgleichen enthalten
 das Reich. Gibt es dieses auf dem anderen Gerät noch nicht, fragt die App, ob sie es anlegen soll.
 Ein Zugang zum Abgleich-Dienst erlaubt bis zu drei Reiche.
+Vor dem Verbinden per Sync-Code schaut die App nach, welches Reich auf dem Dienst liegt. Heißt es
+wie das geöffnete, verbindet sie gleich (außer dieses Reich ist schon verbunden). Sonst fragt sie, wohin es soll: ins geöffnete
+Reich oder in ein neues mit dem Namen von dort (oder ein gleichnamiges, das es hier schon gibt).
 Der **Name** des Reichs gleicht mit ab: Wer zuletzt umbenennt, gewinnt. Der Kurzname in der Adresse
 bleibt auf jedem Gerät, wie er ist, damit dortige Lesezeichen weiter funktionieren.
 

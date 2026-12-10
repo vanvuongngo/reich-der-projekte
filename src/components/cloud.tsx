@@ -8,12 +8,16 @@ import {
   checkServer,
   cleanServer,
   cryptoAvailable,
+  joinElsewhere,
   loadSyncConfig,
   newSyncKey,
   parseSyncCode,
+  peekRealm,
   syncCode,
   syncLink,
 } from '../lib/cloud';
+import type { JoinTarget } from '../lib/realms';
+import { currentRealm, joinTargets, realmHref } from '../lib/realms';
 import { appUrl } from './pairing';
 import { QrCode, QrScanner } from './qr';
 
@@ -29,6 +33,8 @@ interface Ui {
   input: string;
   /** Aus einem Link oder Code, wartet auf Bestätigung. */
   pending: SyncConfig | null;
+  /** Was dort liegt, bevor verbunden wird: Name und Zahl der Städte, und wohin es hier soll. */
+  peek: Peek;
   scanning: boolean;
   hasCamera: boolean;
   busy: boolean;
@@ -38,6 +44,20 @@ interface Ui {
   copied: boolean;
   crypto: boolean;
 }
+
+interface Peek {
+  busy: boolean;
+  /** Dort liegt schon ein Stand. */
+  found: boolean;
+  name: string;
+  cities: number;
+  targets: JoinTarget[];
+}
+
+const noPeek = (): Peek => ({ busy: false, found: false, name: '', cities: 0, targets: [] });
+
+const cities = (n: number) => (n === 1 ? '1 Stadt' : `${n} Städten`);
+const count = (n: number) => (n === 1 ? '1 Stadt' : `${n} Städte`);
 
 const host = (url: string) => {
   try {
@@ -77,6 +97,7 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     needsCode: true,
     input: '',
     pending: null,
+    peek: noPeek(),
     scanning: false,
     hasCamera: false,
     busy: false,
@@ -92,6 +113,7 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     ui.scanning = false;
     ui.copied = false;
     ui.pending = null;
+    ui.peek = noPeek();
   });
 
   const openDialog = $(async () => {
@@ -147,6 +169,32 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     await connect({ server, key: newSyncKey() }, ui.code);
   });
 
+  /** Nachsehen, welches Reich dort liegt: Danach richtet sich, wohin es auf diesem Gerät soll. */
+  const look = $(async (cfg: SyncConfig) => {
+    ui.peek = { ...noPeek(), busy: true };
+    try {
+      const remote = await peekRealm(cfg);
+      if (ui.pending?.key !== cfg.key) return;
+      ui.peek = {
+        busy: false,
+        found: !!remote,
+        name: remote?.meta?.name ?? '',
+        cities: remote?.projects.length ?? 0,
+        targets: joinTargets(remote ? { name: remote.meta?.name } : null),
+      };
+      // Heißt es wie das geöffnete Reich, gibt es nichts zu fragen: gleich verbinden. Außer
+      // dieses Reich ist schon verbunden, dann nicht ungefragt ersetzen.
+      if (remote?.meta?.name && ui.peek.targets.length === 1 && !state.cloud.on) {
+        await connect(cfg);
+      }
+    } catch (e) {
+      if (ui.pending?.key !== cfg.key) return;
+      // Verbinden zeigt den Fehler dann genauer; bis dahin nur ins geöffnete Reich.
+      ui.peek = { ...noPeek(), targets: joinTargets(null) };
+      ui.message = (e as Error).message;
+    }
+  });
+
   /** Code oder Link vom anderen Gerät: erst zeigen, wohin es geht, dann verbinden. */
   const review = $((text: string) => {
     ui.scanning = false;
@@ -158,6 +206,17 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     ui.pending = cfg;
     ui.message = '';
     ui.step = 'confirm';
+    // Im Hintergrund: Der Schritt steht schon, die Wahl kommt nach.
+    void look(cfg);
+  });
+
+  /** Verbinden: hier gleich, sonst das andere Reich verbinden und dorthin wechseln. */
+  const join = $(async (t: JoinTarget) => {
+    const cfg = ui.pending!;
+    if (t.kind === 'hier') return connect(cfg);
+    ui.busy = true;
+    const slug = joinElsewhere(cfg, t);
+    location.href = realmHref(slug);
   });
 
   const share = $(() => {
@@ -411,29 +470,62 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
               <p>
                 Mit dem Abgleich-Dienst <b>{host(ui.pending.server)}</b> verbinden?
               </p>
+              {ui.peek.busy ? (
+                <p class="muted" role="status">
+                  Sehe nach, welches Reich dort liegt …
+                </p>
+              ) : ui.peek.found ? (
+                <p>
+                  Dort liegt {ui.peek.name ? <>das Reich „{ui.peek.name}“</> : 'ein Reich'} mit{' '}
+                  {cities(ui.peek.cities)}.{' '}
+                  {ui.peek.targets.length > 1
+                    ? 'Wohin soll es auf diesem Gerät?'
+                    : ui.busy
+                      ? 'Verbinde mit deinem gleichnamigen Reich hier …'
+                      : 'Es kommt in dein gleichnamiges Reich hier.'}
+                </p>
+              ) : null}
               <p class="muted">
-                Dein Reich auf diesem Gerät wird mit dem Stand dort zusammengeführt und danach
-                laufend abgeglichen. Verbinde nur mit Codes von deinen eigenen Geräten: Wer den Code
-                hat, kann dein Reich lesen und ändern.
+                {ui.peek.targets.length > 1 ? 'Das gewählte Reich' : 'Dein Reich'} auf diesem Gerät
+                wird mit dem Stand dort zusammengeführt und danach laufend abgeglichen. Verbinde nur
+                mit Codes von deinen eigenen Geräten: Wer den Code hat, kann dein Reich lesen und
+                ändern.
               </p>
-              {state.cloud.on && (
-                <p class="hint">Die bisherige Verbindung dieses Geräts wird dabei ersetzt.</p>
+              {state.cloud.on && ui.peek.targets.some((t) => t.kind === 'hier') && (
+                <p class="hint">
+                  Verbindest du „{currentRealm().name}“, wird dessen bisherige Verbindung ersetzt.
+                </p>
               )}
               {mixed(ui.pending.server) && (
                 <p class="hint bad">
                   Diese Seite läuft über HTTPS, der Dienst über HTTP: Das blockiert der Browser.
                 </p>
               )}
-              <span class="row gap-top">
-                <button
-                  class="btn sm"
-                  type="button"
-                  disabled={ui.busy || !ui.crypto}
-                  onClick$={() => connect(ui.pending!)}
-                >
-                  {ui.busy ? 'Verbinde …' : 'Verbinden'}
-                </button>
-              </span>
+              <div class="pair-choice gap-top">
+                {ui.peek.targets.map((t, i) => (
+                  <button
+                    key={t.kind}
+                    class={['btn sm', i > 0 && 'ghost']}
+                    type="button"
+                    disabled={ui.busy || ui.peek.busy || !ui.crypto}
+                    onClick$={() => join(t)}
+                  >
+                    {ui.busy && t.kind === 'hier'
+                      ? 'Verbinde …'
+                      : t.kind === 'hier'
+                        ? ui.peek.targets.length === 1
+                          ? 'Verbinden'
+                          : ui.peek.found
+                            ? `In dieses Reich: „${t.realm.name}“ (${count(state.projects.length)})`
+                            : `„${t.realm.name}“ verbinden`
+                        : t.kind === 'anderes'
+                          ? `In „${t.realm.name}“ auf diesem Gerät`
+                          : ui.peek.name
+                            ? `Neues Reich „${t.name}“ anlegen`
+                            : 'Als neues Reich anlegen'}
+                  </button>
+                ))}
+              </div>
             </>
           )}
 

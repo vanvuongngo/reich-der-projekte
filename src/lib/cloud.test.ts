@@ -8,12 +8,15 @@ import {
   decryptRealm,
   deriveKeys,
   encryptRealm,
+  joinElsewhere,
+  loadSyncConfig,
   newSyncKey,
   parseSyncCode,
+  peekRealm,
   syncCode,
   syncOnce,
 } from './cloud';
-import { currentRealm, updateRealm } from './realms';
+import { currentRealm, listRealms, openRealm, updateRealm } from './realms';
 import { exampleRealm } from './storage';
 import { NOW, ago, project } from './test-utils';
 import type { Project, Realm } from './types';
@@ -433,5 +436,53 @@ describe('Abgleich-Dienst in der App', () => {
     expect(await cloudSync(s, opts)).toBe(true);
     expect(currentRealm()).toMatchObject({ name: 'Zuhause', slug: 'mein-reich' });
     expect(s.toast).toBe('Von deinen anderen Geräten: Reich heißt jetzt „Zuhause“');
+  });
+});
+
+describe('Vor dem Verbinden nachsehen', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => {
+    openRealm('');
+    vi.unstubAllGlobals();
+  });
+
+  it('zeigt den Stand dort, ohne etwas abzulegen', async () => {
+    const svc = service({ open: true });
+    const c = cfg();
+    expect(await peekRealm(c, { fetchFn: svc.fetchFn })).toBeNull();
+    await syncOnce(
+      c,
+      { ...realm(), meta: { name: 'Arbeit', at: clock } },
+      {
+        now: () => clock,
+        fetchFn: svc.fetchFn,
+      }
+    );
+    const put = vi.fn(svc.fetchFn);
+    const got = await peekRealm(c, { fetchFn: put });
+    expect(got?.meta?.name).toBe('Arbeit');
+    expect(got?.projects).toHaveLength(1);
+    expect(put.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
+  });
+
+  it('ein neues Reich bekommt die Verbindung, das geöffnete bleibt unverbunden', () => {
+    openRealm('');
+    const c = cfg();
+    const slug = joinElsewhere(c, { kind: 'neu', name: 'Arbeit' });
+    expect(slug).toBe('arbeit');
+    expect(loadSyncConfig()).toBeNull();
+    const r = listRealms().find((x) => x.slug === slug)!;
+    expect(r).toMatchObject({ name: 'Arbeit' });
+    expect(r.nameAt).toBeUndefined();
+    openRealm('?reich=arbeit');
+    expect(loadSyncConfig()).toEqual(c);
   });
 });

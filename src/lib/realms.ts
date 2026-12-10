@@ -235,3 +235,30 @@ export function adoptRealmMeta(meta: RealmMeta | undefined, id = current.id): bo
   if (id === current.id) setCurrentRealm(r);
   return r.name !== before;
 }
+
+/** Wohin ein Reich vom Abgleich-Dienst auf diesem Gerät soll. */
+export type JoinTarget =
+  | { kind: 'hier'; realm: RealmInfo }
+  | { kind: 'anderes'; realm: RealmInfo }
+  | { kind: 'neu'; name: string };
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Die Wahl beim Verbinden mit einem Sync-Code, das Naheliegende zuerst. Heißt das Reich dort wie
+ * das geöffnete, gibt es nichts zu wählen: nur dieses. Sonst ein gleichnamiges Reich auf diesem
+ * Gerät oder ein neues mit dem Namen von dort. `remote` null: Dort liegt noch nichts, dann nur das
+ * geöffnete.
+ */
+export function joinTargets(remote: { name?: string } | null): JoinTarget[] {
+  const here: JoinTarget = { kind: 'hier', realm: current };
+  const name = remote?.name?.trim().slice(0, NAME_MAX) || '';
+  if (!remote || (name && same(name, current.name))) return [here];
+  const other = name
+    ? listRealms().find((r) => r.id !== current.id && same(r.name, name))
+    : undefined;
+  const alt: JoinTarget = other
+    ? { kind: 'anderes', realm: other }
+    : { kind: 'neu', name: name || 'Neues Reich' };
+  return name ? [alt, here] : [here, alt];
+}

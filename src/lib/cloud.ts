@@ -12,7 +12,8 @@
  */
 import { MAX_CLOCK_SKEW, canonical, futureMessage, futureStamp, mergeRealm } from './merge';
 import { cleanUrl } from './pairing';
-import { scopedKey } from './realms';
+import type { JoinTarget } from './realms';
+import { createRealm, scopedKey } from './realms';
 import { parseRealm } from './storage';
 import type { Realm } from './types';
 
@@ -108,13 +109,25 @@ export function loadSyncConfig(): SyncConfig | null {
   }
 }
 
-export function saveSyncConfig(cfg: SyncConfig | null) {
+/** `id`: für ein anderes Reich als das geöffnete (beim Verbinden in ein anderes Reich). */
+export function saveSyncConfig(cfg: SyncConfig | null, id?: string) {
   try {
-    if (cfg) localStorage.setItem(scopedKey(CONFIG_KEY), JSON.stringify(cfg));
-    else localStorage.removeItem(scopedKey(CONFIG_KEY));
+    if (cfg) localStorage.setItem(scopedKey(CONFIG_KEY, id), JSON.stringify(cfg));
+    else localStorage.removeItem(scopedKey(CONFIG_KEY, id));
   } catch {
     // ohne localStorage nur für diese Sitzung
   }
+}
+
+/**
+ * Verbindet ein anderes Reich dieses Geräts, oder ein neues, mit dem Dienst. Geöffnet wird es
+ * danach über seine Adresse und gleicht beim Start ab. Liefert seinen Kurznamen.
+ */
+export function joinElsewhere(cfg: SyncConfig, target: Exclude<JoinTarget, { kind: 'hier' }>) {
+  // Der Name ist nur übernommen: Beim Abgleich gilt der vom anderen Gerät mit seiner Zeit.
+  const r = target.kind === 'neu' ? createRealm(target.name, undefined, false) : target.realm;
+  saveSyncConfig(cfg, r.id);
+  return r.slug;
 }
 
 interface Keys {
@@ -299,6 +312,25 @@ export async function checkServer(server: string, fetchFn: Fetch = fetch) {
     throw new CloudError('Unter dieser Adresse antwortet kein Abgleich-Dienst.');
   }
   return { needsCode: r.body.invite === true };
+}
+
+/**
+ * Holt den Stand vom Dienst, ohne etwas abzulegen: Vor dem Verbinden zeigen, welches Reich dort
+ * liegt. Null, wenn dort noch nichts liegt.
+ */
+export async function peekRealm(
+  cfg: SyncConfig,
+  opts: { fetchFn?: Fetch } = {}
+): Promise<Realm | null> {
+  const keys = await deriveKeys(cfg.key);
+  const got = await call(opts.fetchFn ?? fetch, `${cfg.server}v1/realm/${keys.id}`, {
+    headers: { Authorization: `Bearer ${keys.token}` },
+  });
+  if (got.status === 404) return null;
+  if (got.status === 200 && typeof got.body.data === 'string') {
+    return decryptRealm(keys, got.body.data);
+  }
+  throw failure(got);
 }
 
 export interface SyncResult {

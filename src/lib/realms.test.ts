@@ -6,6 +6,7 @@ import {
   createRealm,
   currentRealm,
   deleteRealm,
+  joinTargets,
   listRealms,
   openRealm,
   realmHref,
@@ -145,5 +146,38 @@ describe('Name beim Abgleich', () => {
     expect(
       parseRealm(JSON.stringify({ ...empty, meta: { name: '', at: 1 } })).meta
     ).toBeUndefined();
+  });
+});
+
+describe('Wohin beim Verbinden', () => {
+  it('ohne Stand dort nur das geöffnete Reich', () => {
+    openRealm('');
+    expect(joinTargets(null).map((t) => t.kind)).toEqual(['hier']);
+  });
+
+  it('gleicher Name wie das geöffnete: nichts zu wählen', () => {
+    updateRealm('', 'Privat', 'mein-reich');
+    createRealm('Privat', 'privat-2');
+    openRealm('');
+    expect(joinTargets({ name: ' privat ' })).toEqual([
+      { kind: 'hier', realm: expect.objectContaining({ name: 'Privat' }) },
+    ]);
+  });
+
+  it('anderer Name: ein neues Reich mit dem Namen von dort zuerst', () => {
+    openRealm('');
+    expect(joinTargets({ name: 'Arbeit' }).map((t) => t.kind)).toEqual(['neu', 'hier']);
+    expect(joinTargets({ name: 'Arbeit' })[0]).toEqual({ kind: 'neu', name: 'Arbeit' });
+  });
+
+  it('gibt es das Reich hier schon unter dem Namen, dieses statt eines neuen', () => {
+    const a = createRealm('Arbeit');
+    openRealm('');
+    expect(joinTargets({ name: 'arbeit' })[0]).toEqual({ kind: 'anderes', realm: a });
+  });
+
+  it('ohne Namen dort: das geöffnete zuerst', () => {
+    openRealm('');
+    expect(joinTargets({}).map((t) => t.kind)).toEqual(['hier', 'neu']);
   });
 });
