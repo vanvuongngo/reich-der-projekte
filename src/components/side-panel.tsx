@@ -72,6 +72,7 @@ export const SidePanel = component$<{ state: RealmState }>(({ state }) => {
             role="tab"
             type="button"
             aria-selected={state.view === t.v}
+            data-tour={t.v === 'neu' ? 'gruenden' : undefined}
             onClick$={() => setView(state, t.v)}
           >
             {t.label}
@@ -258,7 +259,7 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
       <label class="f" for="n-repo">
         Repository (optional)
       </label>
-      <div class="row nowrap">
+      <div class="row nowrap" data-tour="repo">
         <input
           class="inp"
           id="n-repo"
@@ -346,6 +347,7 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
       <input
         class="inp"
         id="n-name"
+        data-tour="name"
         required
         maxLength={60}
         placeholder="z. B. Fotobuch 2026"

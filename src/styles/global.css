@@ -1238,3 +1238,46 @@ dialog.pair {
     width: 72px;
   }
 }
+
+/* Anleitung beim ersten Besuch (tour.tsx): Hervorhebung mit abgedunkeltem Rest und Sprechblase. */
+.tour-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+.tour-veil.dim {
+  background: rgba(5, 10, 16, 0.62);
+}
+.tour-spot {
+  position: fixed;
+  z-index: 31;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  box-shadow: 0 0 0 200vmax rgba(5, 10, 16, 0.62);
+  pointer-events: none;
+}
+.tour-bubble {
+  position: fixed;
+  z-index: 32;
+  width: min(360px, calc(100vw - 24px));
+  background: var(--panel);
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  padding: 14px 16px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.5);
+  font-size: 14px;
+}
+.tour-bubble h2 {
+  font-family: var(--display);
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+.tour-bubble p {
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
+.tour-bubble .tour-count {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}

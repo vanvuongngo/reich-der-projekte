@@ -510,6 +510,7 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
         class="btn ghost sm"
         type="button"
         aria-haspopup="dialog"
+        data-tour="p2p"
         onClick$={async () => {
           // Läuft noch eine Kopplung (Dialog versehentlich geschlossen), dort weitermachen.
           if (ACTIVE.includes(ui.step) && peer.value) {

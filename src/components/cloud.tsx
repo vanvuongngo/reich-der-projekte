@@ -279,6 +279,7 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
         class="btn ghost sm"
         type="button"
         aria-haspopup="dialog"
+        data-tour="dienst"
         title={c.on ? `Abgleich-Dienst, zuletzt ${since(c.last)}` : undefined}
         onClick$={openDialog}
       >

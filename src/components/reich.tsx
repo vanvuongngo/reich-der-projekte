@@ -29,6 +29,7 @@ import {
 import { isWorld } from '../lib/world';
 import { loadSyncConfig } from '../lib/cloud';
 import { futureMessage, futureStamp } from '../lib/merge';
+import { shouldStartTour } from '../lib/tour';
 import { Cloud } from './cloud';
 import { Pairing } from './pairing';
 import { RealmMap } from './realm-map';
@@ -37,6 +38,8 @@ import type { Here } from './realm-menu';
 import { showHere } from './realm-menu';
 import { SidePanel } from './side-panel';
 import { Legend, TopBar } from './top-bar';
+import type { TourState } from './tour';
+import { Tour } from './tour';
 import type { Island } from './world-map';
 import { WorldList, WorldMap } from './world-map';
 
@@ -66,6 +69,8 @@ export const Reich = component$(() => {
   const world = useStore({ on: false, islands: [] as Island[] });
   /** Alle Reiche für die kleine Inselkarte in der Ecke. */
   const realms = useStore({ list: [] as RealmInfo[] });
+  /** Anleitung beim ersten Besuch, später über den Knopf „Anleitung“. */
+  const tour = useStore<TourState>({ step: -1 });
 
   // localStorage gibt es nur im Browser, daher erst nach dem Laden lesen.
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -104,6 +109,9 @@ export const Reich = component$(() => {
     state.deleted = ('deleted' in realm && realm.deleted) || {};
     state.loaded = true;
     if (!saved) commit(state);
+    if (shouldStartTour({ saved: !!saved, firstRealm: !opened.realm.id, hash: location.hash })) {
+      tour.step = 0;
+    }
     // Verknüpfte Repos im Hintergrund abgleichen, die Karte steht schon.
     void syncAll(state);
     // Mit dem Abgleich-Dienst beim Start, beim Zurückkehren in die App und wenn das Netz wieder da ist.
@@ -205,11 +213,19 @@ export const Reich = component$(() => {
           Abgleich-Links und Importe würden sonst im falschen Reich landen. */}
       {!missing.slug && !world.on && (
         <footer class="foot">
-          <span class="muted">
+          <span class="muted" data-tour="privat">
             Gespeichert nur in diesem Browser. Gleiche mit deinen anderen Geräten ab oder sichere
             dein Reich als Datei.
           </span>
           <span class="row">
+            <button
+              class="btn ghost sm"
+              type="button"
+              data-tour="anleitung"
+              onClick$={() => (tour.step = 0)}
+            >
+              Anleitung
+            </button>
             <Pairing state={state} />
             <Cloud state={state} />
             <button
@@ -338,6 +354,8 @@ export const Reich = component$(() => {
           )}
         </footer>
       )}
+
+      {tour.step >= 0 && !missing.slug && !world.on && <Tour state={state} tour={tour} />}
 
       {state.toast && (
         <div class="toast" role="status">
