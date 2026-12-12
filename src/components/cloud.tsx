@@ -18,6 +18,7 @@ import {
 } from '../lib/cloud';
 import type { JoinTarget } from '../lib/realms';
 import { currentRealm, joinTargets, realmHref } from '../lib/realms';
+import { copyText } from '../lib/clipboard';
 import { appUrl } from './pairing';
 import { QrCode, QrScanner } from './qr';
 
@@ -229,24 +230,8 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
   });
 
   const copy = $(async () => {
-    if (window.isSecureContext && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(ui.link);
-        ui.copied = true;
-        return;
-      } catch {
-        // weiter unten
-      }
-    }
     const el = document.getElementById('cloud-code') as HTMLTextAreaElement | null;
-    if (!el) return;
-    el.focus();
-    el.select();
-    try {
-      ui.copied = document.execCommand('copy');
-    } catch {
-      ui.copied = false;
-    }
+    ui.copied = await copyText(ui.link, el);
   });
 
   // Links mit #sync=… (aus dem QR-Code eines anderen Geräts): Dialog mit Bestätigung öffnen.

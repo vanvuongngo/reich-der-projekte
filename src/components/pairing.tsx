@@ -3,6 +3,7 @@ import { $, component$, noSerialize, useSignal, useStore, useVisibleTask$ } from
 
 import type { RealmState } from '../lib/actions';
 import { mergeInto, realmOf, showToast, syncAll } from '../lib/actions';
+import { copyText } from '../lib/clipboard';
 import { futureMessage, futureStamp } from '../lib/merge';
 import {
   CodeError,
@@ -255,29 +256,9 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
   });
 
   const copy = $(async () => {
-    // Die Zwischenablage-API gibt es nur über HTTPS. Sonst der ältere Weg über eine Markierung,
-    // der auch über HTTP geht, und wenn auch der scheitert: markiert lassen zum Selbstkopieren.
-    if (window.isSecureContext && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(ui.link);
-        ui.copied = 'ok';
-        return;
-      } catch {
-        // weiter unten
-      }
-    }
+    // Über HTTP bleibt der Code markiert, wenn das Kopieren scheitert: zum Selbstkopieren.
     const el = document.getElementById('pair-code') as HTMLTextAreaElement | null;
-    if (!el) return;
-    el.focus();
-    el.select();
-    el.setSelectionRange(0, el.value.length);
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    ui.copied = ok ? 'ok' : 'marked';
+    ui.copied = (await copyText(ui.link, el)) ? 'ok' : 'marked';
   });
 
   const share = $(async () => {
