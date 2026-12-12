@@ -363,7 +363,7 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
         onChange$={(_, el) => (cat.value = el.value as CategoryKey)}
       >
         {CATEGORY_KEYS.map((k) => (
-          <option key={k} value={k}>
+          <option key={k} value={k} selected={k === cat.value}>
             {CATS[k].n}
           </option>
         ))}
@@ -377,9 +377,15 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
         value={status.value}
         onChange$={(_, el) => (status.value = el.value as Status)}
       >
-        <option value="aktiv">Aktiv – sofort gründen</option>
-        <option value="idee">Idee – erst mal im Nebel</option>
-        <option value="pausiert">Pausiert</option>
+        <option value="aktiv" selected={status.value === 'aktiv'}>
+          Aktiv – sofort gründen
+        </option>
+        <option value="idee" selected={status.value === 'idee'}>
+          Idee – erst mal im Nebel
+        </option>
+        <option value="pausiert" selected={status.value === 'pausiert'}>
+          Pausiert
+        </option>
       </select>
 
       <label class="f" for="n-ms">
@@ -570,7 +576,7 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
         onChange$={(_, el) => updateFields(state, id, { cat: el.value as CategoryKey })}
       >
         {CATEGORY_KEYS.map((k) => (
-          <option key={k} value={k}>
+          <option key={k} value={k} selected={k === p.cat}>
             {CATS[k].n}
           </option>
         ))}
@@ -600,7 +606,7 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
                 onChange$={(_, el) => (target.value = el.value)}
               >
                 {moveTo.value.map((r) => (
-                  <option key={`r:${r.id}`} value={r.id}>
+                  <option key={`r:${r.id}`} value={r.id} selected={r.id === target.value}>
                     {r.name}
                   </option>
                 ))}
