@@ -257,6 +257,23 @@ Ein **AppImage für Linux** baut der GitHub-Workflow `Desktop AppImage`, sobald 
 Release veröffentlicht wird, und hängt es an dieses Release. Von Hand: „Run workflow“ mit dem
 Release-Tag.
 
+Oben rechts zeigt die App ihre **Version**. Das AppImage aus dem Release **aktualisiert sich
+selbst**: Beim Start fragt es `latest.json` im neuesten GitHub-Release ab; gibt es eine neuere
+Version, erscheint „Update auf x.y.z“. Ein Klick lädt sie, ersetzt das AppImage und startet neu. Ein
+Klick auf die Versionsnummer sucht erneut. Updates sind signiert; dafür braucht das GitHub-Repo
+einmalig ein Schlüsselpaar aus `pnpm tauri signer generate -w ~/.tauri/reich.key`:
+
+| Wo auf GitHub (Settings → Secrets and variables → Actions) | Inhalt                         |
+| ---------------------------------------------------------- | ------------------------------ |
+| Variable `TAURI_UPDATER_PUBKEY`                            | Inhalt von `reich.key.pub`     |
+| Secret `TAURI_SIGNING_PRIVATE_KEY`                         | Inhalt von `reich.key`         |
+| Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`                | Passwort (falls eines gesetzt) |
+
+Ohne diese Einträge baut der Workflow das AppImage wie bisher, nur ohne Updater und ohne
+`latest.json`. Lokale Builds (`pnpm desktop.build`) haben den Updater nur, wenn
+`TAURI_UPDATER_PUBKEY` gesetzt ist; `.deb`/`.rpm`/Windows/macOS-Builds zeigen nur die Version, weil
+das Release nur ein AppImage enthält.
+
 Die Daten liegen in der App im `localStorage` ihrer WebView, getrennt von den Daten im Browser.
 Übertragen lässt sich ein Reich mit **Mit Gerät abgleichen** oder Exportieren/Importieren.
 

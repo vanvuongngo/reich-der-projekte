@@ -52,12 +52,42 @@ jobs:
           pnpm install --frozen-lockfile
 
       # beforeBuildCommand (pnpm build) läuft mit TAURI_ENV_PLATFORM, base ist dann /.
+      # Mit den Update-Schlüsseln (siehe scripts/tauri.mjs) entsteht neben dem AppImage eine .sig,
+      # und die App sucht selbst nach neuen Versionen. Ohne Schlüssel: AppImage ohne Updater.
       - name: Build AppImage
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --bundles appimage
 
-      # --clobber: ein erneuter Lauf ersetzt das AppImage im Release.
-      - name: Attach AppImage to release
+      # Feste Namen ohne Leerzeichen: latest.json zeigt auf genau diese Datei im Release.
+      # latest.json liegt in jedem Release; die App fragt /releases/latest/download/latest.json ab.
+      # --clobber: ein erneuter Lauf ersetzt die Dateien im Release.
+      - name: Attach AppImage and update manifest to release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" src-tauri/target/release/bundle/appimage/*.AppImage --clobber
+        run: |
+          VERSION="${TAG#v}"
+          SRC=$(ls src-tauri/target/release/bundle/appimage/*.AppImage)
+          mkdir -p out
+          NAME="Reich.der.Projekte_${VERSION}_amd64.AppImage"
+          cp "$SRC" "out/$NAME"
+
+          if [ -f "$SRC.sig" ]; then
+            gh release view "$TAG" --json body --jq .body > notes.md || : > notes.md
+            jq -n \
+              --arg version "$VERSION" \
+              --rawfile notes notes.md \
+              --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --rawfile sig "$SRC.sig" \
+              --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${NAME}" \
+              '{version: $version, notes: $notes, pub_date: $date,
+                platforms: {"linux-x86_64-appimage": {signature: $sig, url: $url}}}' \
+              > out/latest.json
+          else
+            echo "::warning::Keine .sig: Update-Schlüssel fehlen, das Release bekommt kein latest.json."
+          fi
+
+          gh release upload "$TAG" out/* --clobber

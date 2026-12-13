@@ -1,5 +1,6 @@
 import { component$ } from '@qwik.dev/core';
 
+import { AppVersion } from './app-version';
 import type { Here } from './realm-menu';
 import { RealmMenu } from './realm-menu';
 import { WindowControls } from './window-controls';
@@ -89,6 +90,7 @@ export const TopBar = component$<{ state: RealmState; here: Here; world?: boolea
               )
             )}
           </div>
+          <AppVersion />
           <WindowControls />
         </header>
         {!world && ps.some((p) => p.example) && (

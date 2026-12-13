@@ -219,6 +219,36 @@ label.btn {
   background: #b3262e;
   border-color: #b3262e;
 }
+/* Desktop-App: Versionsnummer und Update-Knopf. */
+.appver {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.appver button {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.appver .ver {
+  border-color: transparent;
+}
+.appver button:not(:disabled):hover {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.appver .upd {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.appver button:disabled {
+  cursor: default;
+}
 .res {
   display: flex;
   flex-wrap: wrap;
