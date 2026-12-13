@@ -96,6 +96,9 @@ const Council = component$<{ state: RealmState }>(({ state }) => {
 
   if (!state.loaded) return <p class="muted">Der Rat versammelt sich …</p>;
   const profile = shown.value ? PROFILES[shown.value] : undefined;
+  // Umschalten lohnt nur mit aktiven Städten; ein gesetzter Filter lässt sich immer lösen.
+  const canFilter =
+    !!state.onlyActive || state.projects.some((p) => p.status === 'aktiv' && p.q != null);
   return (
     <>
       {advisors(state.projects).map((a) => (
@@ -113,10 +116,35 @@ const Council = component$<{ state: RealmState }>(({ state }) => {
           >
             <Portrait k={a.key} mono={a.mono} />
           </button>
-          <div>
+          <div
+            class={{ 'adv-filter': a.key === 'fokus' && canFilter }}
+            title={
+              a.key === 'fokus' && canFilter
+                ? state.onlyActive
+                  ? 'Klicken, um alle Städte zu zeigen'
+                  : 'Klicken, um nur aktive Städte zu zeigen'
+                : undefined
+            }
+            onClick$={(ev) => {
+              if (a.key !== 'fokus' || !canFilter) return;
+              // Der Link auf eine Stadt soll die Stadt öffnen, nicht den Filter umschalten.
+              if ((ev.target as Element).closest('.linkbtn, .filter-toggle')) return;
+              state.onlyActive = !state.onlyActive;
+            }}
+          >
             <h3>
               {a.name}
               <small>{a.role}</small>
+              {a.key === 'fokus' && canFilter && (
+                <button
+                  type="button"
+                  class="filter-toggle"
+                  aria-pressed={!!state.onlyActive}
+                  onClick$={() => (state.onlyActive = !state.onlyActive)}
+                >
+                  {state.onlyActive ? 'Alle zeigen' : 'Nur aktive'}
+                </button>
+              )}
             </h3>
             <p>
               {a.before}
@@ -131,6 +159,9 @@ const Council = component$<{ state: RealmState }>(({ state }) => {
               )}
               {a.after}
             </p>
+            {a.key === 'fokus' && state.onlyActive && (
+              <p class="muted filter-note">Die Karte zeigt nur aktive Städte.</p>
+            )}
           </div>
         </div>
       ))}
@@ -263,7 +294,7 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
         <input
           class="inp"
           id="n-repo"
-          placeholder="github.com/besitzer/repo oder Gitea-Adresse"
+          placeholder="besitzer/repo oder Gitea-Adresse"
           maxLength={300}
           bind:value={repoUrl}
           onChange$={() => check()}
@@ -716,7 +747,7 @@ const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p })
           <input
             class="inp"
             id="repo-url"
-            placeholder="github.com/besitzer/repo oder Gitea-Adresse"
+            placeholder="besitzer/repo oder Gitea-Adresse"
             maxLength={300}
             bind:value={url}
           />

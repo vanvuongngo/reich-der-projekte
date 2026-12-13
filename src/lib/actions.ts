@@ -42,6 +42,8 @@ export interface RealmState {
   deleted: Record<string, number>;
   /** Abgleich über den eigenen Abgleich-Dienst. */
   cloud: CloudState;
+  /** Karte zeigt nur aktive Städte (Umschalter bei Kanzlerin Vera). Wird nicht gespeichert. */
+  onlyActive?: boolean;
 }
 
 export interface CloudState {

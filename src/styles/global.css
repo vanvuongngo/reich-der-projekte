@@ -254,6 +254,24 @@ label.btn {
 .chip.good b {
   color: var(--ok);
 }
+button.chip-btn {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+button.chip-btn:hover,
+button.chip-btn:focus-visible {
+  border-color: var(--gold);
+  outline: none;
+}
+button.chip-btn[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: var(--panel2);
+}
+button.chip-btn[aria-pressed='true'] span {
+  color: var(--gold);
+}
 
 .main {
   display: grid;
@@ -516,6 +534,38 @@ button.port:focus-visible {
 .adv p {
   margin: 3px 0 0;
   font-size: 14px;
+}
+.adv-filter {
+  cursor: pointer;
+  border-radius: 6px;
+}
+.adv-filter:hover h3 {
+  color: var(--gold);
+}
+.filter-toggle {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+.filter-toggle:hover,
+.filter-toggle:focus-visible {
+  border-color: var(--gold);
+  color: var(--ink);
+  outline: none;
+}
+.filter-toggle[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.adv p.filter-note {
+  font-size: 12px;
 }
 
 .linkbtn {

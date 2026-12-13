@@ -22,11 +22,14 @@ export const TopBar = component$<{ state: RealmState; here: Here; world?: boolea
         l: active === 1 ? 'Aktive Front' : 'Aktive Fronten',
         // Mehr als die empfohlenen Fronten: rot, der Ratssaal rät dann zum Pausieren.
         c: active > MAX_FRONTS ? 'bad' : '',
+        filter: true,
       },
       { v: week, l: 'Meilensteine 7 Tage', c: week > 0 ? 'good' : '' },
       { v: ps.filter((p) => p.status === 'fertig').length, l: 'Wunder', c: '' },
       { v: stale, l: 'Unruhe', c: stale ? 'bad' : '' },
     ];
+    // Wie bei Kanzlerin Vera: schaltet die Karte auf nur aktive Städte. Nicht auf der Inselkarte.
+    const canFilter = !world && state.loaded && (!!state.onlyActive || active > 0);
     const d = new Date();
     return (
       <>
@@ -56,12 +59,35 @@ export const TopBar = component$<{ state: RealmState; here: Here; world?: boolea
                 />
               </svg>
             </a>
-            {chips.map((c) => (
-              <div key={c.l} class={['chip', c.c]}>
-                <b>{state.loaded ? String(c.v) : '–'}</b>
-                <span>{c.l}</span>
-              </div>
-            ))}
+            {chips.map((c) =>
+              'filter' in c && canFilter ? (
+                <button
+                  key={c.l}
+                  type="button"
+                  class={['chip', 'chip-btn', c.c]}
+                  data-tour="filter"
+                  aria-pressed={!!state.onlyActive}
+                  title={
+                    state.onlyActive
+                      ? 'Karte zeigt nur aktive Städte. Klicken, um alle zu zeigen.'
+                      : 'Klicken, um nur aktive Städte zu zeigen'
+                  }
+                  onClick$={() => (state.onlyActive = !state.onlyActive)}
+                >
+                  <b>{String(c.v)}</b>
+                  <span>{c.l}</span>
+                </button>
+              ) : (
+                <div
+                  key={c.l}
+                  class={['chip', c.c]}
+                  data-tour={'filter' in c && !world ? 'filter' : undefined}
+                >
+                  <b>{state.loaded ? String(c.v) : '–'}</b>
+                  <span>{c.l}</span>
+                </div>
+              )
+            )}
           </div>
           <WindowControls />
         </header>

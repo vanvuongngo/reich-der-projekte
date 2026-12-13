@@ -181,8 +181,10 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
   const maxName = useComputed$(() => nameMax(cam.zoom));
 
   const now = Date.now();
-  const cities = state.projects.filter((p) => p.q != null);
-  const real = cities.filter((p) => p.status !== 'idee');
+  const placed = state.projects.filter((p) => p.q != null);
+  // Nebel richtet sich nach allen Städten, damit die Karte beim Umschalten nicht springt.
+  const real = placed.filter((p) => p.status !== 'idee');
+  const cities = state.onlyActive ? placed.filter((p) => p.status === 'aktiv') : placed;
 
   // Wem gehört welches Feld? Das nächstgelegene Projekt in Reichweite.
   const owner = owners(cities);
@@ -230,6 +232,7 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
         .join('|')
     );
     track(() => state.sel);
+    track(() => state.onlyActive);
     track(() => maxName.value);
     const el = svg.value;
     if (!el) return;

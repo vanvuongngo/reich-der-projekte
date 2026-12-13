@@ -42,6 +42,11 @@ const STEPS: Step[] = [
     text: 'Auch wenn er aus dem Repo kommt: Den Namen kannst du hier vor dem Gründen ändern und später jederzeit in der Stadt. Ohne Repo trägst du ihn einfach selbst ein.',
   },
   {
+    target: 'filter',
+    title: 'Nur aktive Städte zeigen',
+    text: 'Ein Tipp auf „Aktive Fronten“ oben blendet auf der Karte alle Städte aus, an denen du gerade nicht arbeitest. Noch ein Tipp zeigt wieder alle. Dasselbe geht im Ratssaal über Kanzlerin Vera.',
+  },
+  {
     target: 'privat',
     title: 'Alles bleibt in deinem Browser',
     text: 'Was du anlegst und änderst, wird nur in diesem Browser gespeichert. Es gibt kein Konto und keinen Server, der mitliest: Dein Reich bleibt privat. Zur Sicherung kannst du es als Datei exportieren.',
