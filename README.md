@@ -264,6 +264,18 @@ Unter Linux schaltet die App in WebKitGTK WebRTC und die Kamera ein (`src-tauri/
 braucht WebKitGTK ab 2.38 mit WebRTC-Unterstützung. Unter macOS fragt das System beim ersten
 Scannen nach der Kamera (Text dafür in `src-tauri/Info.plist`).
 
+Steht der Abgleich-Dienst hinter einem Proxy mit **mTLS** (Client-Zertifikat), schickt die App unter
+Linux das Zertifikat mit, sobald der Server danach fragt. WebKitGTK nimmt dafür keins aus dem System
+oder aus Firefox, sondern nur diese beiden PEM-Dateien:
+
+```
+~/.config/ch.devn.reich-der-projekte/client.crt
+~/.config/ch.devn.reich-der-projekte/client.key   (ohne Passwort, chmod 600)
+```
+
+Fehlen sie, meldet die App nur „Der Abgleich-Dienst ist nicht erreichbar“. Prüfen lässt sich der
+Dienst mit `curl --cert client.crt --key client.key https://…/v1/health`.
+
 ## Abgleich-Dienst für unterwegs
 
 Der direkte Abgleich braucht beide Geräte gleichzeitig. Für unterwegs gibt es zusätzlich den
