@@ -133,5 +133,6 @@ export const Legend = () => (
     <span>· Türme = Stufe (je 20 %)</span>
     <span>· Rauch = 14 Tage ohne Fortschritt</span>
     <span>· ? = Idee im Nebel</span>
+    <span>· Anker = Seeweg</span>
   </div>
 );

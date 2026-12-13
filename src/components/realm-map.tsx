@@ -20,7 +20,7 @@ import {
   shortName,
 } from '../lib/labels';
 import type { Project } from '../lib/types';
-import { owners } from '../lib/world';
+import { owners, seawaysOf } from '../lib/world';
 import type { View } from '../lib/viewport';
 import {
   DRAG_THRESHOLD,
@@ -171,6 +171,17 @@ function layoutLabels(cam: View, el: SVGSVGElement | undefined) {
   );
   for (const n of nodes) n.classList.toggle('off', !shown.has(n.dataset.id!));
 }
+
+/** Kleiner Anker an Städten, die es in einem anderen Reich auch gibt (Seeweg). */
+const Anchor = ({ x, y }: { x: number; y: number }) => (
+  <g class="anchor" transform={`translate(${x} ${y})`}>
+    <circle r="6.5" fill="#0b1724" stroke="var(--gold)" stroke-width="1.2" />
+    <g fill="none" stroke="var(--gold)" stroke-width="1.2" stroke-linecap="round">
+      <circle cx="0" cy="-3.2" r="1.1" />
+      <path d="M0 -2.1V3.6M-2.2 -0.6H2.2M-3.4 1.2Q-3 3.8 0 3.8Q3 3.8 3.4 1.2" />
+    </g>
+  </g>
+);
 
 export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
   const cam = useStore<View>(fullView());
@@ -353,13 +364,17 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
           const nm = shortName(c.name, maxName.value);
           const tw = labelWidth(nm);
           const bar = L > 0 && L < 6;
+          const ways = seawaysOf(c, state.sea ?? []);
+          const also = ways.length
+            ? `, auch in ${[...new Set(ways.map((w) => w.realmName))].join(', ')}`
+            : '';
           return (
             <g
               key={c.id}
               class="city-g"
               tabindex={0}
               role="button"
-              aria-label={`${c.name}, ${LEVELS[L]}, ${P} Prozent`}
+              aria-label={`${c.name}, ${LEVELS[L]}, ${P} Prozent${also}`}
               onClick$={() => {
                 if (!drag.moved) selectCity(state, c.id);
               }}
@@ -381,6 +396,7 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
               )}
               <circle class="ring" cx={x} cy={y} r={S - 6} fill="transparent" />
               <CityGlyph p={c} x={x} y={y} />
+              {ways.length > 0 && <Anchor x={x + 15} y={y + 3} />}
               {c.status === 'pausiert' && (
                 <g fill="var(--ink)">
                   <rect x={x + 11} y={y - 16} width="2.5" height="8" />

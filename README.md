@@ -67,8 +67,28 @@ eigene mit angehängter Kennung (`src/lib/realms.ts`).
 `…/?ansicht=inseln` zeigt alle Reiche dieses Browsers als Inseln
 auf einem Meer, mit Gebiet und Städten. Ein Klick auf eine Insel öffnet das Reich. Gestrichelte
 **Seewege** verbinden Städte in verschiedenen Reichen, die gleich heißen oder mit demselben Repo
-verknüpft sind. Damit nicht alle Inseln gleich aussehen, ist jede fest um ein Vielfaches von 60°
+verknüpft sind. In der Mitte jedes Seewegs stehen die Namen der beiden Städte (einer, wenn sie gleich heißen), ebenso in der Liste rechts, damit man sie auch ohne Tooltip auf dem Handy sieht. Ein Klick auf das Schild scrollt zum Eintrag in der Liste und hebt ihn kurz hervor. Auf dem Handy wird das Schild groß, zeigt den vollen Namen (umbrochen statt gekürzt) und rückt über den Finger, solange man es hält; erst das Loslassen springt zur Liste, Wegwischen bricht ab. Beim ersten Mal mit Seewegen erklärt auf Touch-Geräten ein Hinweis auf der Inselkarte das Schild, bis man „Verstanden“ wählt oder ein Schild antippt (`reich-der-projekte:tipp-schild`). Damit nicht alle Inseln gleich aussehen, ist jede fest um ein Vielfaches von 60°
 gedreht. Die Inselkarte ist nur zum Ansehen, sie ändert nichts (`src/lib/world.ts`).
+
+Seewege sind Links: Ein Klick auf ein Ende eines Seewegs oder auf einen Reichsnamen in der Liste
+öffnet die Stadt in ihrem Reich. Auf der Karte eines Reichs trägt jede Stadt mit Seeweg einen
+kleinen Anker, und im Seitenpanel der Stadt führt „Seeweg nach …“ direkt zur selben Stadt in den
+anderen Reichen. Jede Stadt hat dafür eine eigene Adresse, `…/?reich=arbeit#stadt=<id>`. Sie
+steht in der Adresszeile, solange die Stadt gewählt ist, und lässt sich als Lesezeichen speichern.
+
+Unter dem Seeweg steht der gemeinsame Stand, zum Beispiel „Zusammen 6 von 16 Meilensteinen in
+3 Reichen · zuletzt vor 2 Tagen in Arbeit“. Im Seitenpanel lässt sich unter **Seewege** einstellen,
+wie eine Stadt verbunden ist:
+
+- **Automatisch** (Standard): gleicher Name oder gleiches Repo.
+- **Eigenes Thema**: verbindet statt des Namens. Städte mit verschiedenen Namen gehören so
+  zusammen, und gleichnamige Städte ohne Bezug bleiben getrennt.
+- **Verbinden mit …**: übernimmt das Thema einer Stadt aus einem anderen Reich.
+- **Keine Seewege**: Die Stadt ist mit keinem anderen Reich verbunden, auch nicht über das Repo.
+
+Das Thema wird wie die anderen Felder zwischen Geräten abgeglichen. „Auch in anderem Reich gründen“
+legt dieselbe Stadt in einem anderen Reich an, mit Name, Provinz, Repo und Thema. Eigene Meilensteine
+und Notizen bleiben im ursprünglichen Reich.
 Auf jeder Karte führt die kleine Inselkarte unten rechts dorthin. Das geöffnete Reich ist
 dort golden.
 

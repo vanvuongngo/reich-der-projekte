@@ -9,6 +9,7 @@ import {
   mergeInto,
   realmOf,
   resetRealm,
+  selectCity,
   setView,
   showToast,
   syncAll,
@@ -26,7 +27,7 @@ import {
   scopedKey,
   setCurrentRealm,
 } from '../lib/realms';
-import { isWorld } from '../lib/world';
+import { cityFromHash, hashFor, isWorld, seaCities } from '../lib/world';
 import { loadSyncConfig } from '../lib/cloud';
 import { futureMessage, futureStamp } from '../lib/merge';
 import { shouldStartTour } from '../lib/tour';
@@ -41,7 +42,7 @@ import { Legend, TopBar } from './top-bar';
 import type { TourState } from './tour';
 import { Tour } from './tour';
 import type { Island } from './world-map';
-import { WorldList, WorldMap } from './world-map';
+import { SignTip, WorldList, WorldMap } from './world-map';
 
 /** Die ganze App als eine Qwik-Insel, damit Karte und Seitenleiste denselben Zustand teilen. */
 export const Reich = component$(() => {
@@ -101,6 +102,15 @@ export const Reich = component$(() => {
     }
     showHere(here, opened.realm);
     realms.list = listRealms();
+    const hereId = opened.realm.id;
+    // Städte der anderen Reiche, für die Seewege. Gespeichert wird dort nichts.
+    const readSea = () => {
+      state.sea = seaCities(
+        listRealms().map((r) => ({ ...r, projects: loadRealm(r.id)?.projects ?? [] })),
+        hereId
+      );
+    };
+    readSea();
     const saved = loadRealm();
     // Beispielstädte nur im ersten Reich, neue Reiche beginnen leer.
     const realm = saved ?? (opened.realm.id ? { projects: [], chronicle: [] } : exampleRealm());
@@ -109,6 +119,19 @@ export const Reich = component$(() => {
     state.deleted = ('deleted' in realm && realm.deleted) || {};
     state.loaded = true;
     if (!saved) commit(state);
+    // Link auf eine Stadt (#stadt=<id>), z. B. über einen Seeweg aus einem anderen Reich.
+    const openCity = () => {
+      const want = cityFromHash(location.hash);
+      if (!want) return;
+      if (state.projects.some((p) => p.id === want)) {
+        selectCity(state, want);
+        return;
+      }
+      showToast(state, 'Diese Stadt gibt es in diesem Reich nicht (mehr).');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    };
+    openCity();
+    window.addEventListener('hashchange', openCity);
     if (shouldStartTour({ saved: !!saved, firstRealm: !opened.realm.id, hash: location.hash })) {
       tour.step = 0;
     }
@@ -127,6 +150,8 @@ export const Reich = component$(() => {
     const key = scopedKey(REALM_KEY);
     window.addEventListener('storage', (e) => {
       if (e.key === key && e.newValue) absorbStored(state, e.newValue);
+      // Ein anderes Reich hat sich geändert (anderer Tab): Seewege neu bestimmen.
+      else if (e.key?.startsWith(REALM_KEY) || e.key === null) readSea();
     });
     window.addEventListener('online', again);
     // Neuer Name: Knopf, Tab-Titel und Adresse nachziehen. Hier umbenannt: speichern (andere
@@ -135,6 +160,16 @@ export const Reich = component$(() => {
       showHere(here, currentRealm());
       if ((e as CustomEvent).detail === 'hier') commit(state);
     });
+  });
+
+  // Die gewählte Stadt steht im Anker der Adresse: So lässt sie sich teilen und merken.
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const sel = track(() => state.sel);
+    if (!track(() => state.loaded) || world.on || missing.slug) return;
+    const next = hashFor(location.hash, sel);
+    if (next != null)
+      history.replaceState(history.state, '', location.pathname + location.search + next);
   });
 
   const empty = state.loaded && state.projects.length === 0;
@@ -146,6 +181,7 @@ export const Reich = component$(() => {
         <div class="main">
           <section class="mapwrap" aria-label="Inselkarte deiner Reiche">
             <WorldMap islands={world.islands} />
+            <SignTip islands={world.islands} />
           </section>
           <WorldList islands={world.islands} />
         </div>

@@ -154,11 +154,25 @@ function parseProject(
     last: time(p.last) ?? created,
     example: p.example === true || undefined,
     repo,
+    ...(typeof p.sea === 'string' && { sea: p.sea.trim().slice(0, SEA_MAX) }),
     ...(stamps && { stamps }),
   };
 }
 
-const STAMPED: StampedField[] = ['name', 'cat', 'status', 'note', 'progress', 'pos', 'repo', 'ms'];
+const STAMPED: StampedField[] = [
+  'name',
+  'cat',
+  'status',
+  'note',
+  'progress',
+  'pos',
+  'repo',
+  'ms',
+  'sea',
+];
+
+/** Längstes Seeweg-Thema, wie ein Stadtname. */
+export const SEA_MAX = 60;
 
 function parseStamps(v: unknown): Project['stamps'] {
   if (!isObj(v)) return undefined;

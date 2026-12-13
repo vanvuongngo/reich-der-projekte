@@ -16,8 +16,10 @@ import {
   touch,
 } from './merge';
 import { REALM_RENAMED, adoptRealmMeta, realmMeta } from './realms';
-import { loadRealm, newId, parseRealm, saveRealm } from './storage';
+import { SEA_MAX, loadRealm, newId, parseRealm, saveRealm } from './storage';
 import { mergeMilestones, repoFirst, unlinkMilestones } from './sync';
+import type { SeaCity } from './world';
+import { cityHref, seaCity } from './world';
 
 export interface RealmState {
   loaded: boolean;
@@ -44,6 +46,8 @@ export interface RealmState {
   cloud: CloudState;
   /** Karte zeigt nur aktive Städte (Umschalter bei Kanzlerin Vera). Wird nicht gespeichert. */
   onlyActive?: boolean;
+  /** Städte der übrigen Reiche, für die Seewege von hier aus. Wird nicht gespeichert. */
+  sea?: SeaCity[];
 }
 
 export interface CloudState {
@@ -331,7 +335,7 @@ export function moveProject(s: RealmState, id: string, to: MoveTarget, fromName:
   );
   copy.q = pos.q;
   copy.r = pos.r;
-  touch(copy, ['name', 'cat', 'status', 'note', 'progress', 'pos', 'repo', 'ms'], now);
+  touch(copy, ['name', 'cat', 'status', 'note', 'progress', 'pos', 'repo', 'ms', 'sea'], now);
   dest.projects = [...dest.projects, copy];
   dest.chronicle = [
     { id: newId('c'), ts: now, text: `${p.name} aus ${fromName} übernommen`, cat: p.cat },
@@ -348,6 +352,85 @@ export function moveProject(s: RealmState, id: string, to: MoveTarget, fromName:
   setView(s, 'rat');
   showToast(s, `${p.name} lebt jetzt in ${to.name}.`, { href: to.href, label: `Zu ${to.name}` });
   return true;
+}
+
+/**
+ * Seeweg-Thema einer Stadt setzen: undefined = automatisch über den Namen, '' = keine Seewege,
+ * sonst ein eigenes Thema.
+ */
+export function setSeaTopic(s: RealmState, id: string, topic: string | undefined) {
+  const p = find(s, id);
+  if (!p) return;
+  const v = topic == null ? undefined : topic.trim().slice(0, SEA_MAX);
+  if ((p.sea ?? null) === (v ?? null)) return;
+  if (v == null) delete p.sea;
+  else p.sea = v;
+  touch(p, ['sea']);
+  commit(s);
+}
+
+/** Ziel beim Gründen über einen Seeweg: ein anderes Reich in diesem Browser. */
+export interface FoundTarget {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/**
+ * Gründet dieselbe Stadt in einem anderen Reich, damit ein Seeweg entsteht: Name, Provinz,
+ * Repo und Thema kommen mit, eigene Meilensteine und Notizen nicht (die gehören hierher).
+ * Gibt die neue Kennung zurück, oder null.
+ */
+export function foundElsewhere(s: RealmState, id: string, to: FoundTarget, fromName: string) {
+  const p = find(s, id);
+  if (!p) return null;
+  const now = Date.now();
+  const dest: Realm = loadRealm(to.id) ?? { version: 1, projects: [], chronicle: [] };
+  const src: Project = JSON.parse(JSON.stringify(p));
+  const pos = placeCity(
+    src.cat,
+    dest.projects.filter((x) => x.q != null).map((x) => ({ q: x.q!, r: x.r! }))
+  );
+  const city: Project = {
+    id: newId('p'),
+    name: src.name,
+    cat: src.cat,
+    status: src.status === 'fertig' ? 'aktiv' : src.status,
+    // Meilensteine aus dem Repo gelten dort genauso, sie kommen beim nächsten Abgleich ohnehin.
+    ms: src.repo
+      ? src.ms.filter((m) => m.remote != null).map((m, i) => ({ ...m, id: newId('m') + i }))
+      : [],
+    note: '',
+    created: now,
+    last: now,
+    q: pos.q,
+    r: pos.r,
+    ...(src.repo && { repo: src.repo }),
+    ...(src.sea != null && { sea: src.sea }),
+  };
+  touch(city, ['name', 'cat', 'status', 'note', 'pos', 'repo', 'ms', 'sea'], now);
+  dest.projects = [...dest.projects, city];
+  dest.chronicle = [
+    {
+      id: newId('c'),
+      ts: now,
+      text: `${city.name} gegründet, Seeweg nach ${fromName}`,
+      cat: city.cat,
+    },
+    ...dest.chronicle,
+  ].slice(0, CHRONICLE_LIMIT);
+  if (!saveRealm(dest, to.id)) {
+    showToast(s, 'Gründen fehlgeschlagen: Speichern im Browser ist blockiert.');
+    return null;
+  }
+  s.sea = [...(s.sea ?? []), seaCity(to, city)];
+  log(s, `Seeweg nach ${to.name}: ${p.name} dort gegründet`, p);
+  commit(s);
+  showToast(s, `${p.name} gibt es jetzt auch in ${to.name}.`, {
+    href: cityHref(to.slug, city.id),
+    label: `Zu ${to.name}`,
+  });
+  return city.id;
 }
 
 /**

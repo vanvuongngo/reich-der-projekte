@@ -4,6 +4,9 @@ import { HEXES, MAP_BOUNDS, hexDist, hexKey } from './hex';
 import { project } from './test-utils';
 import type { WorldCity } from './world';
 import {
+  cityFromHash,
+  cityHref,
+  hashFor,
   isWorld,
   islandSilhouette,
   islandStats,
@@ -11,11 +14,21 @@ import {
   layoutIslands,
   owners,
   rotateHex,
+  routeCities,
+  routeLabel,
+  routeMid,
+  routePath,
+  routeSign,
+  routeSignLines,
+  seaCities,
   seaRoutes,
+  seawaysOf,
+  wrapWords,
 } from './world';
 
 const city = (realm: string, id: string, name: string, repo?: string): WorldCity => ({
   realm,
+  slug: realm,
   realmName: realm,
   id,
   name,
@@ -107,5 +120,103 @@ describe('islandSilhouette', () => {
     expect(islandSilhouette(6)).toBe(islandSilhouette(0));
     expect(islandSilhouette(1)).not.toBe(islandSilhouette(0));
     expect(islandSilhouette(0).startsWith('M')).toBe(true);
+  });
+});
+
+describe('Seewege als Links', () => {
+  it('jede Stadt hat eine Adresse, und der Anker nennt sie wieder', () => {
+    const href = cityHref('arbeit', 'p 1/ä');
+    expect(href).toBe('?reich=arbeit#stadt=p%201%2F%C3%A4');
+    expect(cityFromHash(href.slice(href.indexOf('#')))).toBe('p 1/ä');
+    expect(cityFromHash('')).toBeNull();
+    expect(cityFromHash('#stadt=')).toBeNull();
+    expect(cityFromHash('#stadt=%E0')).toBeNull();
+    expect(cityFromHash('#abgleich=xyz')).toBeNull();
+  });
+
+  it('der Anker folgt der Auswahl, fremde Anker bleiben stehen', () => {
+    expect(hashFor('', 'a')).toBe('#stadt=a');
+    expect(hashFor('#stadt=a', 'a')).toBeNull();
+    expect(hashFor('#stadt=a', 'b')).toBe('#stadt=b');
+    expect(hashFor('#stadt=a', null)).toBe('');
+    expect(hashFor('', null)).toBeNull();
+    expect(hashFor('#', null)).toBeNull();
+    expect(hashFor('#abgleich=xyz', 'a')).toBeNull();
+  });
+
+  it('findet dieselbe Stadt in anderen Reichen über Name oder Repo', () => {
+    const repo = { kind: 'github' as const, origin: 'https://github.com', owner: 'x', name: 'bot' };
+    const islands = [
+      { id: '', slug: 'privat', name: 'Privat', projects: [project({ id: 'a', name: 'Website' })] },
+      {
+        id: 'r2',
+        slug: 'arbeit',
+        name: 'Arbeit',
+        projects: [
+          project({ id: 'b', name: ' website ' }),
+          project({ id: 'c', name: 'Chatbot', repo }),
+          project({ id: 'd', name: 'Anderes' }),
+        ],
+      },
+    ];
+    const others = seaCities(islands, '');
+    expect(others.map((c) => c.id)).toEqual(['b', 'c', 'd']);
+    expect(others[1]).toMatchObject({ slug: 'arbeit', realmName: 'Arbeit', repo: 'x/bot' });
+
+    expect(seawaysOf({ name: 'Website' }, others).map((w) => `${w.id}:${w.via}`)).toEqual([
+      'b:name',
+    ]);
+    expect(seawaysOf({ name: 'Bot', repo }, others).map((w) => `${w.id}:${w.via}`)).toEqual([
+      'c:repo',
+    ]);
+    expect(seawaysOf({ name: 'Allein' }, others)).toEqual([]);
+    // Das eigene Reich zählt nicht.
+    expect(seaCities(islands, 'r2').map((c) => c.id)).toEqual(['a']);
+  });
+});
+
+describe('Name am Seeweg', () => {
+  it('steht auf der Kurve, und lange Namen werden gekürzt', () => {
+    const r = { a: city('x', 'a', 'A'), b: { ...city('y', 'b', 'A'), x: 100 }, label: 'A' };
+    // Gerade von (0,0) nach (100,0): Die Kurve biegt sich nach unten, die Mitte liegt bei y = 9.
+    expect(routeMid(r)).toEqual([50, 9]);
+    expect(routePath(r)).toBe('M0 0Q50 18 100 0');
+    expect(routeLabel('Website')).toBe('Website');
+    const long = routeLabel('Ein sehr langer Name für eine Stadt im Reich');
+    expect(long).toBe('Ein sehr langer Name für…');
+    expect(long.endsWith('…')).toBe(true);
+  });
+});
+
+describe('Städte am Seeweg', () => {
+  it('nennt eine Stadt, wenn beide gleich heißen, sonst beide', () => {
+    const same = { a: city('x', 'a', 'Website'), b: city('y', 'b', 'website '), label: 'Website' };
+    expect(routeCities(same)).toEqual(['Website']);
+    expect(routeSign(same)).toBe('Website');
+    const diff = {
+      a: city('x', 'a', 'Reich der Projekte'),
+      b: city('y', 'b', 'RdP'),
+      label: 'rdp',
+    };
+    expect(routeCities(diff)).toEqual(['Reich der Projekte', 'RdP']);
+    expect(routeSign(diff)).toBe('Reich der Proje… ↔ RdP');
+  });
+});
+
+describe('Großes Schild beim Halten', () => {
+  it('kürzt nicht, sondern bricht um', () => {
+    const r = (a: string, b: string) => ({ a: city('x', 'a', a), b: city('y', 'b', b), label: a });
+    expect(routeSignLines(r('Bot', 'Chatbot'))).toEqual(['Bot ↔ Chatbot']);
+    expect(routeSignLines(r('Reich der Projekte', 'Projektkarte für Zuhause'))).toEqual([
+      'Reich der Projekte',
+      '↔ Projektkarte für',
+      'Zuhause',
+    ]);
+    expect(
+      routeSignLines(
+        r('Ein sehr langer Name für eine Stadt', 'ein sehr langer name für eine stadt')
+      )
+    ).toEqual(['Ein sehr langer Name für', 'eine Stadt']);
+    expect(wrapWords('Donaudampfschifffahrtsgesellschaft', 10)).toEqual(['Donaudamp…']);
   });
 });

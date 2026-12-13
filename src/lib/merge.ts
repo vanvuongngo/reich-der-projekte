@@ -146,6 +146,7 @@ const FIELDS: {
     },
   },
   { f: 'repo', get: (p) => p.repo ?? null, set: (p, v) => (p.repo = v ?? undefined) },
+  { f: 'sea', get: (p) => p.sea ?? null, set: (p, v) => (p.sea = v ?? undefined) },
 ];
 
 function mergeProject(a: Project, b: Project, deleted: Record<string, number>): Project {
@@ -272,6 +273,7 @@ export function mergeSummary(before: Realm, after: Realm) {
       p.progress ?? null,
       p.ms.map((m) => [m.id, m.t, m.done]),
       p.repo ? [p.repo.origin, p.repo.owner, p.repo.name, !!p.repo.archived] : null,
+      p.sea ?? null,
     ]);
   const old = new Map(before.projects.map((p) => [p.id, visible(p)]));
   const ids = new Set(after.projects.map((p) => p.id));

@@ -34,7 +34,8 @@ export interface RepoLink {
 }
 
 /** Felder einer Stadt, die beim Abgleich zwischen Geräten einzeln verglichen werden. */
-export type StampedField = 'name' | 'cat' | 'status' | 'note' | 'progress' | 'pos' | 'repo' | 'ms';
+export type StampedField =
+  'name' | 'cat' | 'status' | 'note' | 'progress' | 'pos' | 'repo' | 'ms' | 'sea';
 
 export interface Project {
   id: string;
@@ -52,6 +53,11 @@ export interface Project {
   example?: boolean;
   /** Verknüpftes Repo, aus dem Meilensteine und Aktivität übernommen werden. */
   repo?: RepoLink;
+  /**
+   * Seewege in andere Reiche. Fehlt: automatisch über den Namen (und das Repo). Leer: keine
+   * Seewege. Sonst ein eigenes Thema, das statt des Namens verbindet (das Repo zählt weiter).
+   */
+  sea?: string;
   /**
    * Wann welches Feld zuletzt geändert wurde. Beim Abgleich zwischen Geräten gewinnt pro Feld die
    * jüngere Änderung. `ms` steht für die Liste der Meilensteine (Reihenfolge, Hinzufügen).

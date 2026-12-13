@@ -6,10 +6,12 @@ import {
   checkRepo,
   createProject,
   deleteProject,
+  foundElsewhere,
   moveProject,
   removeMilestone,
   selectCity,
   setManualProgress,
+  setSeaTopic,
   setStatus,
   setView,
   syncProject,
@@ -24,6 +26,9 @@ import { currentRealm, listRealms, realmHref } from '../lib/realms';
 import type { RealmInfo } from '../lib/realms';
 import { KIND_NAME, repoLabel, repoWebUrl } from '../lib/repo';
 import type { CategoryKey, Project, Status, View } from '../lib/types';
+import { SEA_MAX } from '../lib/storage';
+import type { Seaway } from '../lib/world';
+import { cityHref, nameKey, seaKeys, seaSummary, seawaysOf } from '../lib/world';
 import { Portrait } from './portraits';
 
 const MOOD_VAR = {
@@ -464,6 +469,7 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const col = CATS[p.cat].c;
   const ago = daysAgo(p.last);
   const allDone = p.ms.length > 0 && p.ms.every((m) => m.done) && p.status !== 'fertig';
+  const ways = seawaysOf(p, state.sea ?? []);
 
   return (
     <div class="city">
@@ -485,6 +491,30 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
       <div class="pct">
         {P} %{L > 0 && L < 5 ? ` · nächste Stufe bei ${L * 20} %` : ''}
       </div>
+
+      {ways.length > 0 && (
+        <>
+          <nav class="seaways gap-top-sm" aria-label="Seewege in andere Reiche">
+            <span class="seaways-h">Seeweg nach</span>
+            {ways.map((w) => (
+              <a
+                key={`${w.realm}:${w.id}`}
+                class="seaway"
+                href={cityHref(w.slug, w.id)}
+                title={
+                  w.via === 'repo'
+                    ? `${w.name} in ${w.realmName}, gleiches Repo ${w.repo}`
+                    : `${w.name} in ${w.realmName}`
+                }
+              >
+                {w.realmName}
+                {nameKey(w.name) !== nameKey(p.name) && <small> · {w.name}</small>} →
+              </a>
+            ))}
+          </nav>
+          <SeaTotal p={p} ways={ways} />
+        </>
+      )}
 
       {allDone && (
         <div class="banner gap-top">
@@ -623,6 +653,8 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
         onChange$={(_, el) => updateFields(state, id, { note: el.value })}
       />
 
+      <SeaSection state={state} p={p} />
+
       {moveTo.value ? (
         <div class="move gap-top" ref={moveBox}>
           {moveTo.value.length ? (
@@ -704,6 +736,169 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
           </button>
         )}
       </div>
+    </div>
+  );
+});
+
+/** Zusammen über alle Reiche, die ein Seeweg verbindet. */
+const SeaTotal = ({ p, ways }: { p: Project; ways: Seaway[] }) => {
+  const t = seaSummary(p, ways);
+  const ago = daysAgo(t.last);
+  const when = ago === 0 ? 'heute' : `vor ${ago} ${ago === 1 ? 'Tag' : 'Tagen'}`;
+  return (
+    <p class="sea-total">
+      Zusammen {t.total > 0 ? `${t.done} von ${t.total} Meilensteinen in ` : 'in '}
+      {t.realms} Reichen · zuletzt {when} {t.lastIn ? `in ${t.lastIn}` : 'hier'}
+    </p>
+  );
+};
+
+/** Seewege einstellen (automatisch, eigenes Thema, verbinden, keine) und dieselbe Stadt in
+ * einem anderen Reich gründen. */
+const SeaSection = component$<{ state: RealmState; p: Project }>(({ state, p }) => {
+  /** Reiche zum Gründen; null, solange die Auswahl zu ist. */
+  const targets = useSignal<RealmInfo[] | null>(null);
+  const target = useSignal('');
+  const box = useSignal<HTMLElement>();
+  const id = p.id;
+
+  // Die Auswahl erscheint unten in der Seitenleiste: dorthin scrollen und fokussieren.
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    if (!track(() => !!targets.value)) return;
+    requestAnimationFrame(() => {
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      box.value?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'nearest' });
+      box.value?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
+    });
+  });
+  const others = state.sea ?? [];
+  const ways = seawaysOf(p, others);
+  const linked = new Set(ways.map((w) => `${w.realm}:${w.id}`));
+  // Verbinden mit Städten, die noch keinen Seeweg hierher haben und selbst welche wollen.
+  const candidates = others.filter((c) => c.sea !== '' && !linked.has(`${c.realm}:${c.id}`));
+  const mode = p.sea == null ? 'auto' : p.sea === '' ? 'aus' : 'thema';
+
+  return (
+    <div class="sea-set">
+      <label class="f" for="c-sea">
+        Seewege
+      </label>
+      <select
+        class="inp"
+        id="c-sea"
+        onChange$={(_, el) => {
+          const v = el.value;
+          if (v === 'auto') setSeaTopic(state, id, undefined);
+          else if (v === 'aus') setSeaTopic(state, id, '');
+          else if (v === 'thema') setSeaTopic(state, id, p.sea || p.name);
+          else {
+            const c = others.find((x) => `c:${x.realm}:${x.id}` === v);
+            if (c) setSeaTopic(state, id, seaKeys(c).label);
+          }
+        }}
+      >
+        <option value="auto" selected={mode === 'auto'}>
+          {`Automatisch: gleicher Name${p.repo ? ' oder Repo' : ''}`}
+        </option>
+        <option value="thema" selected={mode === 'thema'}>
+          Eigenes Thema
+        </option>
+        <option value="aus" selected={mode === 'aus'}>
+          Keine Seewege
+        </option>
+        {candidates.length > 0 && (
+          <optgroup label="Verbinden mit">
+            {candidates.map((c) => (
+              <option key={`${c.realm}:${c.id}`} value={`c:${c.realm}:${c.id}`}>
+                {`${c.realmName} · ${c.name}`}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      {mode === 'thema' && (
+        <input
+          class="inp gap-top-sm"
+          id="c-sea-topic"
+          aria-label="Thema des Seewegs"
+          value={p.sea}
+          maxLength={SEA_MAX}
+          onChange$={(_, el) => setSeaTopic(state, id, el.value.trim() || undefined)}
+        />
+      )}
+      <p class="hint">
+        {mode === 'aus'
+          ? 'Diese Stadt ist mit keinem anderen Reich verbunden, auch nicht über das Repo.'
+          : mode === 'thema'
+            ? 'Verbunden mit Städten, die so heißen oder dasselbe Thema haben' +
+              (p.repo ? ', und über das Repo.' : '.')
+            : 'Verbunden mit gleichnamigen Städten in anderen Reichen' +
+              (p.repo ? ' und mit Städten am selben Repo.' : '.')}
+      </p>
+
+      {targets.value ? (
+        <div class="move" ref={box}>
+          {targets.value.length ? (
+            <>
+              <label class="f" for="c-found">
+                Auch gründen in
+              </label>
+              <select class="inp" id="c-found" onChange$={(_, el) => (target.value = el.value)}>
+                {targets.value.map((r) => (
+                  <option key={`f:${r.id}`} value={r.id} selected={r.id === target.value}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <p class="hint">
+                Name, Provinz{p.repo ? ', Repo' : ''} und Thema kommen mit. Eigene Meilensteine und
+                Notizen bleiben hier.
+              </p>
+            </>
+          ) : (
+            <p class="hint">
+              {mode === 'aus'
+                ? 'Diese Stadt hat keine Seewege. Stell oben erst „Automatisch“ oder ein Thema ein.'
+                : 'In jedem anderen Reich gibt es diese Stadt schon, oder es gibt noch kein anderes Reich.'}
+            </p>
+          )}
+          <span class="row">
+            {targets.value.length > 0 && (
+              <button
+                class="btn sm"
+                type="button"
+                onClick$={() => {
+                  const r = targets.value?.find((x) => x.id === target.value);
+                  if (!r) return;
+                  if (foundElsewhere(state, id, r, currentRealm().name)) targets.value = null;
+                }}
+              >
+                Gründen
+              </button>
+            )}
+            <button class="btn ghost sm" type="button" onClick$={() => (targets.value = null)}>
+              Abbrechen
+            </button>
+          </span>
+        </div>
+      ) : (
+        <button
+          class="btn ghost sm"
+          type="button"
+          onClick$={() => {
+            const has = new Set(ways.map((w) => w.realm));
+            const free =
+              mode === 'aus'
+                ? []
+                : listRealms().filter((r) => r.id !== currentRealm().id && !has.has(r.id));
+            targets.value = free;
+            target.value = free[0]?.id ?? '';
+          }}
+        >
+          Auch in anderem Reich gründen
+        </button>
+      )}
     </div>
   );
 });
