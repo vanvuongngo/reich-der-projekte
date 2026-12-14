@@ -185,7 +185,7 @@ Den QR-Code liest der Browser selbst, wo er das kann (Chrome auf Android und mac
 
 ## Repos verknüpfen (GitHub und Gitea)
 
-Jede Stadt lässt sich im Stadt-Panel unter **Repository** mit einem öffentlichen Repo verbinden,
+Jede Stadt lässt sich im Stadt-Panel unter **Repository** mit einem Repo verbinden,
 etwa `github.com/besitzer/repo`, `besitzer/repo` (GitHub) oder
 `http://gitea.lan:3000/besitzer/repo` (jede andere Adresse gilt als Gitea). Die Stadt wird dann
 zum Abbild des Repos:
@@ -206,8 +206,53 @@ und übernehmen, einmalig als eigene Meilensteine kopieren (abhakbar, ohne Verbi
 
 Abgeglichen wird beim Öffnen (wenn der letzte Abgleich mehr als 10 Minuten zurückliegt) und mit
 **Abgleichen**. Ohne Token gilt: nur öffentliche Repos, nur lesend. Verknüpfte Meilensteine
-pflegst du im Repo, in der App sind sie schreibgeschützt. GitHub erlaubt ohne Anmeldung 60 Abrufe
-pro Stunde und IP-Adresse, ein Abgleich braucht zwei.
+pflegst du dann im Repo, in der App sind sie schreibgeschützt. GitHub erlaubt ohne Anmeldung 60
+Abrufe pro Stunde und IP-Adresse, ein Abgleich braucht zwei.
+
+### Mit Token: private Repos und Ändern im Repo
+
+Unter dem verknüpften Repo führt **Token für … hinterlegen** zu einem Feld für einen Zugriffstoken.
+Er gilt für den ganzen Server (alle Städte an GitHub bzw. an diesem Gitea). Die App prüft ihn beim
+Speichern und zeigt, wem er gehört. Mit Token:
+
+- liest die App auch **private Repos**. Scheitert beim Gründen die Prüfung eines Repos, bietet sie
+  das Token-Feld gleich an,
+- lassen sich verknüpfte Meilensteine in der App **abhaken und wieder öffnen**. Das schließt bzw.
+  öffnet sie im Repo,
+- legt **Hinzufügen** neue Meilensteine **im Repo** an (abschaltbar mit „Im Repo anlegen“, dann
+  bleiben sie wie bisher eigene),
+- gilt bei GitHub das Limit von 5000 Abrufen pro Stunde.
+
+Löschen und Umbenennen verknüpfter Meilensteine geht weiterhin nur im Repo, denn dort können Issues
+und PRs daran hängen. Der kleine Pfeil ↗ neben einem verknüpften Meilenstein öffnet ihn im Repo,
+**Meilensteine auf GitHub/Gitea** unter dem Repo die Übersicht. Danach **Abgleichen**, dann
+verschwindet ein dort gelöschter Meilenstein auch hier. In der Desktop-App fehlen die Links, weil
+sie die App selbst wegnavigieren würden.
+
+| Server | Token                                                                                                                                                             |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub | [Fine-grained Token](https://github.com/settings/personal-access-tokens/new) mit Zugriff auf die Repos und **Issues: Read and write** (Meilensteine gehören dazu) |
+| Gitea  | Einstellungen → Anwendungen, mit **issue: Lesen und Schreiben**, **repository: Lesen** und **user: Lesen**                                                        |
+
+Der Token bleibt auf dem Gerät: Er steht nicht im Reich, nicht im Export und geht nicht in den
+Abgleich mit anderen Geräten. Jedes Gerät braucht ihn also einmal selbst.
+
+**Im Browser** ist er mit einem **Passwort** verschlüsselt, das du beim ersten Token festlegst
+(mindestens 8 Zeichen, gilt für alle Tokens in diesem Browser). Daraus wird per PBKDF2 (SHA-256,
+600 000 Runden) ein AES-256-GCM-Schlüssel. Im `localStorage` (`reich-der-projekte:tokens`) stehen nur
+Salt, ein Prüfwert und die verschlüsselten Tokens, nie das Passwort. Nach dem Entsperren hält der
+Tab den Schlüssel im `sessionStorage`, Neuladen fragt also nicht erneut. Ein neuer Tab oder ein
+Neustart des Browsers fragt einmal nach dem Passwort. Bis dahin sind Städte mit Token gesperrt: Der
+Abgleich lässt sie aus, statt es ohne Token zu versuchen. **Sperren** vergisst den Schlüssel sofort.
+**Passwort vergessen?** löscht die verschlüsselten Tokens, danach hinterlegst du sie neu.
+
+Das schützt den Token, wenn jemand an die Daten des Browsers kommt (Profilordner, Backup,
+DevTools). Gegen ein fremdes Skript, das in der entsperrten Seite selbst läuft, hilft es nicht.
+
+**In der Desktop-App** liegt er im Schlüsselbund des Systems (macOS Schlüsselbund,
+Windows-Anmeldeinformationsverwaltung, unter Linux der Secret Service, etwa GNOME Keyring oder
+KWallet), ein Passwort braucht es dort nicht. Gibt es unter Linux keinen Secret Service, fragt die
+App nach einem Passwort und verschlüsselt wie im Browser. **Token entfernen** löscht ihn wieder.
 
 **Gitea** antwortet Browsern von anderen Adressen nur mit freigeschaltetem CORS. In der `app.ini`
 des Gitea-Servers:
@@ -216,8 +261,12 @@ des Gitea-Servers:
 [cors]
 ENABLED = true
 ALLOW_DOMAIN = *
-METHODS = GET,HEAD,OPTIONS
+METHODS = GET,HEAD,POST,PATCH,OPTIONS
+HEADERS = Content-Type,Authorization
 ```
+
+Nur lesen ohne Token reicht `METHODS = GET,HEAD,OPTIONS` ohne `HEADERS`. Für den Token braucht es
+`Authorization`, für das Ändern `POST` und `PATCH`.
 
 Von GitHub Pages aus (HTTPS) blockiert der Browser Abrufe an einen Gitea-Server über HTTP. Gitea-Repos
 lassen sich daher nur aus dem Container im Homelab, mit `pnpm dev` oder in der Desktop-App
@@ -350,7 +399,8 @@ src/
     pairing.ts  Kopplungs-Codes (QR/Text) und Übertragungsformat
     peer.ts     Direkte Verbindung zwischen Geräten (WebRTC)
     cloud.ts    Abgleich-Dienst: Verschlüsselung und Abgleich
-    repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen
+    repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen und (mit Token) schreiben
+    tokens.ts   Tokens je Server, nur auf diesem Gerät (verschlüsselt bzw. Schlüsselbund)
     sync.ts     Meilensteine mit dem Repo abgleichen
   components/   Qwik-Komponenten (eine Insel: reich.tsx; Abgleich: pairing.tsx, cloud.tsx, qr.tsx)
   integrations/ Build-Schritt: Service Worker für den Offline-Betrieb

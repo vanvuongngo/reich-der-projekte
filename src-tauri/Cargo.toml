@@ -24,6 +24,8 @@ tauri-plugin-log = "2"
 # Selbst-Update aus dem GitHub-Release (nur wenn beim Bauen ein Update-Schlüssel gesetzt ist) und Neustart danach.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Tokens für GitHub/Gitea im Schlüsselbund des Systems (Keychain, Credential Manager, Secret Service).
+keyring = "4"
 
 # Linux: WebKitGTK schaltet WebRTC und Kamera nicht von selbst ein (für den Abgleich zwischen Geräten).
 [target.'cfg(target_os = "linux")'.dependencies]

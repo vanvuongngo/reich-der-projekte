@@ -37,6 +37,7 @@ import { RealmMap } from './realm-map';
 import { WorldTeaser } from './world-teaser';
 import type { Here } from './realm-menu';
 import { showHere } from './realm-menu';
+import { loadTokens } from '../lib/tokens';
 import { SidePanel } from './side-panel';
 import { Legend, TopBar } from './top-bar';
 import type { TourState } from './tour';
@@ -135,8 +136,12 @@ export const Reich = component$(() => {
     if (shouldStartTour({ saved: !!saved, firstRealm: !opened.realm.id, hash: location.hash })) {
       tour.step = 0;
     }
-    // Verknüpfte Repos im Hintergrund abgleichen, die Karte steht schon.
-    void syncAll(state);
+    // Verknüpfte Repos im Hintergrund abgleichen, die Karte steht schon. Vorher die Tokens
+    // holen (Desktop-App: aus dem Schlüsselbund), damit auch private Repos ankommen.
+    void loadTokens().then((t) => {
+      state.tokens = t;
+      return syncAll(state);
+    });
     // Mit dem Abgleich-Dienst beim Start, beim Zurückkehren in die App und wenn das Netz wieder da ist.
     if (loadSyncConfig()) {
       state.cloud.on = true;

@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { RepoError, fetchRepo, parseRepoUrl, repoWebUrl } from './repo';
+import {
+  RepoError,
+  createRemoteMilestone,
+  fetchRepo,
+  milestoneWebUrl,
+  milestonesWebUrl,
+  parseRepoUrl,
+  repoWebUrl,
+  setRemoteDone,
+  tokenOwner,
+} from './repo';
 
 describe('parseRepoUrl', () => {
   it('erkennt GitHub in verschiedenen Schreibweisen', () => {
@@ -41,6 +51,15 @@ describe('parseRepoUrl', () => {
 
   it('baut die Web-Adresse wieder zusammen', () => {
     expect(repoWebUrl(parseRepoUrl('octo/x')!)).toBe('https://github.com/octo/x');
+  });
+
+  it('führt zu den Meilensteinen im Repo', () => {
+    const gh = parseRepoUrl('octo/x')!;
+    const gitea = parseRepoUrl('http://gitea.lan:3000/vvng/app')!;
+    expect(milestonesWebUrl(gh)).toBe('https://github.com/octo/x/milestones');
+    expect(milestoneWebUrl(gh, 3)).toBe('https://github.com/octo/x/milestone/3');
+    expect(milestonesWebUrl(gitea)).toBe('http://gitea.lan:3000/vvng/app/milestones');
+    expect(milestoneWebUrl(gitea, 12)).toBe('http://gitea.lan:3000/vvng/app/milestone/12');
   });
 });
 
@@ -133,5 +152,78 @@ describe('fetchRepo', () => {
     expect(err).toBeInstanceOf(RepoError);
     expect(err.message).toContain('gitea.lan:3000');
     expect(err.message).toContain('CORS');
+  });
+});
+
+describe('mit Token', () => {
+  const gh = parseRepoUrl('octo/x')!;
+  const gitea = parseRepoUrl('http://gitea.lan:3000/vvng/app')!;
+
+  it('schickt den Token als Bearer (GitHub) bzw. token (Gitea) mit', async () => {
+    const f = fakeFetch({
+      'https://api.github.com/repos/octo/x/milestones': () => json([]),
+      'https://api.github.com/repos/octo/x': () => json({}),
+      'http://gitea.lan:3000/api/v1/repos/vvng/app/milestones': () => json([]),
+      'http://gitea.lan:3000/api/v1/repos/vvng/app': () => json({}),
+    });
+    await fetchRepo(gh, f, 'ghp_1');
+    await fetchRepo(gitea, f, 'tea_1');
+    const auth = f.mock.calls.map(([, init]) => (init as RequestInit).headers);
+    expect(auth[0]).toMatchObject({ Authorization: 'Bearer ghp_1' });
+    expect(auth[2]).toMatchObject({ Authorization: 'token tea_1' });
+  });
+
+  it('schickt ohne Token keine Anmeldung', async () => {
+    const f = fakeFetch({
+      'https://api.github.com/repos/octo/x/milestones': () => json([]),
+      'https://api.github.com/repos/octo/x': () => json({}),
+    });
+    await fetchRepo(gh, f);
+    for (const [, init] of f.mock.calls) {
+      expect((init as RequestInit).headers).not.toHaveProperty('Authorization');
+    }
+  });
+
+  it('schließt einen Meilenstein per PATCH und liest die Antwort', async () => {
+    const f = fakeFetch({
+      'https://api.github.com/repos/octo/x/milestones/7': () =>
+        json({ number: 7, title: 'Beta', state: 'closed', closed_at: '2026-12-01T10:00:00Z' }),
+    });
+    const m = await setRemoteDone(gh, 7, true, 'ghp_1', f);
+    expect(m).toMatchObject({ remote: 7, t: 'Beta', done: true });
+    expect(m.doneAt).toBe(Date.parse('2026-12-01T10:00:00Z'));
+    const [, init] = f.mock.calls[0];
+    expect(init).toMatchObject({ method: 'PATCH', body: JSON.stringify({ state: 'closed' }) });
+  });
+
+  it('legt einen Meilenstein per POST an (Gitea: Kennung aus id)', async () => {
+    const f = fakeFetch({
+      'http://gitea.lan:3000/api/v1/repos/vvng/app/milestones': () =>
+        json({ id: 12, title: 'Neu', state: 'open', open_issues: 0 }),
+    });
+    const m = await createRemoteMilestone(gitea, 'Neu', 'tea_1', f);
+    expect(m).toMatchObject({ remote: 12, t: 'Neu', done: false });
+    expect(f.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ title: 'Neu' }),
+    });
+  });
+
+  it('prüft den Token über /user', async () => {
+    const f = fakeFetch({
+      'https://api.github.com/user': () => json({ login: 'octocat' }),
+      'http://gitea.lan:3000/api/v1/user': () => json({ login: 'vvng' }),
+    });
+    expect(await tokenOwner(gh, 'ghp_1', f)).toBe('octocat');
+    expect(await tokenOwner(gitea, 'tea_1', f)).toBe('vvng');
+  });
+
+  it('erklärt ungültige Tokens und fehlende Rechte', async () => {
+    const status = (n: number) =>
+      fakeFetch({ 'https://api.github.com/': () => new Response('{}', { status: n }) });
+    await expect(tokenOwner(gh, 'alt', status(401))).rejects.toThrow('gilt nicht');
+    await expect(setRemoteDone(gh, 1, true, 't', status(403))).rejects.toThrow('darf das');
+    await expect(fetchRepo(gh, status(404), 't')).rejects.toThrow('keinen Zugriff');
+    await expect(fetchRepo(gh, status(404))).rejects.toThrow('Token');
   });
 });

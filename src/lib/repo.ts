@@ -1,6 +1,7 @@
 /**
- * Liest öffentliche Repos auf GitHub oder Gitea: Meilensteine und ein paar Eckdaten.
- * Ohne Token, also nur öffentliche Repos und nur lesend.
+ * Liest Repos auf GitHub oder Gitea: Meilensteine und ein paar Eckdaten. Ohne Token nur
+ * öffentliche Repos und nur lesend. Mit Token auch private Repos, und Meilensteine lassen sich
+ * schließen, wieder öffnen und anlegen.
  */
 import type { RepoKind, RepoLink } from './types';
 
@@ -61,6 +62,10 @@ type Where = Pick<RepoLink, 'kind' | 'origin' | 'owner' | 'name'>;
 
 export const repoLabel = (r: Where) => `${r.owner}/${r.name}`;
 export const repoWebUrl = (r: Where) => `${r.origin}/${r.owner}/${r.name}`;
+/** Übersicht der Meilensteine im Repo (dort lassen sie sich auch löschen). */
+export const milestonesWebUrl = (r: Where) => `${repoWebUrl(r)}/milestones`;
+/** Ein Meilenstein im Repo. GitHub zählt mit `number`, Gitea mit `id`, beide unter /milestone/. */
+export const milestoneWebUrl = (r: Where, remote: number) => `${repoWebUrl(r)}/milestone/${remote}`;
 export const KIND_NAME: Record<RepoKind, string> = { github: 'GitHub', gitea: 'Gitea' };
 
 function apiBase(r: Where) {
@@ -80,13 +85,45 @@ const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v 
 type Json = Record<string, unknown>;
 type Fetch = typeof fetch;
 
-async function getJson(url: string, r: Where, fetchFn: Fetch): Promise<unknown> {
-  const host = r.kind === 'github' ? 'GitHub' : new URL(r.origin).host;
+/** Wo der Server liegt (für Meldungen), ohne Repo. */
+export type Server = Pick<RepoLink, 'kind' | 'origin'>;
+
+const hostName = (r: Server) => (r.kind === 'github' ? 'GitHub' : new URL(r.origin).host);
+
+/** Anmeldung per Token: GitHub nimmt `Bearer`, Gitea `token`. */
+const authHeader = (r: Server, token: string) =>
+  r.kind === 'github' ? `Bearer ${token}` : `token ${token}`;
+
+/** Basis der API eines Servers (ohne Repo). */
+const apiRoot = (r: Server) =>
+  r.kind === 'github' ? 'https://api.github.com' : `${r.origin}/api/v1`;
+
+interface Call {
+  method?: 'GET' | 'POST' | 'PATCH';
+  body?: unknown;
+  token?: string;
+}
+
+async function call(
+  url: string,
+  r: Server & Partial<Where>,
+  fetchFn: Fetch,
+  { method = 'GET', body, token }: Call = {}
+): Promise<unknown> {
+  const host = hostName(r);
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers.Authorization = authHeader(r, token);
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
     // GitHub erlaubt 60 s Browser-Cache. Ohne no-cache sähe ein Abgleich direkt nach einer
     // Änderung im Repo noch den alten Stand. So fragt der Browser jedes Mal nach (mit ETag).
-    res = await fetchFn(url, { headers: { Accept: 'application/json' }, cache: 'no-cache' });
+    res = await fetchFn(url, {
+      method,
+      headers,
+      cache: 'no-cache',
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
   } catch {
     throw new RepoError(
       r.kind === 'gitea'
@@ -95,8 +132,20 @@ async function getJson(url: string, r: Where, fetchFn: Fetch): Promise<unknown> 
     );
   }
   if (res.ok) return res.json();
+  const what = r.owner && r.name ? repoLabel(r as Where) : host;
+  if (res.status === 401) {
+    throw new RepoError(
+      token
+        ? `Der Token für ${host} gilt nicht (mehr). Bitte einen neuen hinterlegen.`
+        : `${host} verlangt eine Anmeldung. Hinterlege einen Token.`
+    );
+  }
   if (res.status === 404) {
-    throw new RepoError(`${repoLabel(r)} nicht gefunden. Das Repo muss öffentlich sein.`);
+    throw new RepoError(
+      token
+        ? `${what} nicht gefunden, oder der Token hat keinen Zugriff darauf.`
+        : `${what} nicht gefunden. Ist das Repo privat? Dann hilft ein Token.`
+    );
   }
   if (
     r.kind === 'github' &&
@@ -108,7 +157,18 @@ async function getJson(url: string, r: Where, fetchFn: Fetch): Promise<unknown> 
       reset > 0
         ? ` Wieder möglich ab ${new Date(reset).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.`
         : '';
-    throw new RepoError(`GitHub-Limit erreicht (60 Abrufe pro Stunde ohne Anmeldung).${at}`);
+    throw new RepoError(
+      token
+        ? `GitHub-Limit erreicht.${at}`
+        : `GitHub-Limit erreicht (60 Abrufe pro Stunde ohne Anmeldung, mit Token 5000).${at}`
+    );
+  }
+  if (res.status === 403) {
+    throw new RepoError(
+      token
+        ? `Der Token darf das bei ${what} nicht. Er braucht Schreibrechte für Issues und Meilensteine.`
+        : `${host} lehnt den Zugriff ab.`
+    );
   }
   throw new RepoError(`${host} antwortet mit Fehler ${res.status}.`);
 }
@@ -138,18 +198,23 @@ export function roadmapOrder(a: RemoteMilestone, b: RemoteMilestone) {
   return da === db ? a.remote - b.remote : da - db;
 }
 
-/** Holt Eckdaten und alle Meilensteine (offen und geschlossen) eines öffentlichen Repos. */
-export async function fetchRepo(r: Where, fetchFn: Fetch = fetch): Promise<RemoteRepo> {
+/** Holt Eckdaten und alle Meilensteine (offen und geschlossen) eines Repos. */
+export async function fetchRepo(
+  r: Where,
+  fetchFn: Fetch = fetch,
+  token?: string
+): Promise<RemoteRepo> {
   const base = apiBase(r);
-  const info = (await getJson(base, r, fetchFn)) as Json;
+  const info = (await call(base, r, fetchFn, { token })) as Json;
   const size = r.kind === 'github' ? 100 : 50;
   const sizeParam = r.kind === 'github' ? 'per_page' : 'limit';
   const milestones: RemoteMilestone[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const list = await getJson(
+    const list = await call(
       `${base}/milestones?state=all&${sizeParam}=${size}&page=${page}`,
       r,
-      fetchFn
+      fetchFn,
+      { token }
     );
     if (!Array.isArray(list)) break;
     for (const m of list) {
@@ -168,3 +233,61 @@ export async function fetchRepo(r: Where, fetchFn: Fetch = fetch): Promise<Remot
     milestones,
   };
 }
+
+function oneMilestone(json: unknown, r: Where): RemoteMilestone {
+  const m = typeof json === 'object' && json !== null ? toMilestone(json as Json) : null;
+  if (!m) throw new RepoError(`${hostName(r)} hat unerwartet geantwortet.`);
+  return m;
+}
+
+/** Schließt einen Meilenstein im Repo oder öffnet ihn wieder. Braucht einen Token. */
+export async function setRemoteDone(
+  r: Where,
+  remote: number,
+  done: boolean,
+  token: string,
+  fetchFn: Fetch = fetch
+): Promise<RemoteMilestone> {
+  const json = await call(`${apiBase(r)}/milestones/${remote}`, r, fetchFn, {
+    method: 'PATCH',
+    body: { state: done ? 'closed' : 'open' },
+    token,
+  });
+  return oneMilestone(json, r);
+}
+
+/** Legt einen offenen Meilenstein im Repo an. Braucht einen Token. */
+export async function createRemoteMilestone(
+  r: Where,
+  title: string,
+  token: string,
+  fetchFn: Fetch = fetch
+): Promise<RemoteMilestone> {
+  const json = await call(`${apiBase(r)}/milestones`, r, fetchFn, {
+    method: 'POST',
+    body: { title },
+    token,
+  });
+  return oneMilestone(json, r);
+}
+
+/** Prüft einen Token und liefert den Namen des Kontos, dem er gehört. */
+export async function tokenOwner(
+  r: Server,
+  token: string,
+  fetchFn: Fetch = fetch
+): Promise<string> {
+  const json = (await call(`${apiRoot(r)}/user`, r, fetchFn, { token })) as Json;
+  const login = typeof json?.login === 'string' ? json.login : '';
+  if (!login) throw new RepoError(`${hostName(r)} hat unerwartet geantwortet.`);
+  return login;
+}
+
+/** Wo man auf dem Server einen Token erstellt. */
+export const tokenPageUrl = (r: Server) =>
+  r.kind === 'github'
+    ? 'https://github.com/settings/personal-access-tokens/new'
+    : `${r.origin}/user/settings/applications`;
+
+/** Kurzname des Servers für die Oberfläche, z. B. „GitHub“ oder „gitea.lan:3000“. */
+export const serverName = hostName;

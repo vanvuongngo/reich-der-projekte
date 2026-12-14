@@ -752,6 +752,10 @@ button.port:focus-visible {
   padding: 8px 14px;
   font-weight: 700;
 }
+a.btn,
+a.x {
+  text-decoration: none;
+}
 .btn.ghost {
   background: none;
   color: var(--ink);
@@ -1003,6 +1007,25 @@ textarea.inp {
 .repo small {
   font-size: 12px;
   color: var(--muted);
+}
+.token {
+  margin-top: 6px;
+}
+.token small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.token .linkbtn {
+  font-size: 12px;
+}
+.token-pw,
+.token-forget {
+  margin-top: 4px;
+}
+.ms li.linked:not(.locked) input[type='checkbox'] {
+  /* Mit Token im Repo änderbar. */
+  cursor: pointer;
+  opacity: 1;
 }
 .x {
   background: none;

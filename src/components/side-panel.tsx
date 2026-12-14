@@ -3,6 +3,8 @@ import { $, component$, useSignal, useVisibleTask$ } from '@qwik.dev/core';
 import type { RealmState, RepoCheck } from '../lib/actions';
 import {
   addMilestone,
+  addRepoMilestone,
+  canWrite,
   checkRepo,
   createProject,
   deleteProject,
@@ -24,12 +26,21 @@ import { CATEGORY_KEYS, CATS, LEVELS, STAT, advisors, daysAgo, level, progress }
 import { PROFILES } from '../lib/profiles';
 import { currentRealm, listRealms, realmHref } from '../lib/realms';
 import type { RealmInfo } from '../lib/realms';
-import { KIND_NAME, repoLabel, repoWebUrl } from '../lib/repo';
+import {
+  KIND_NAME,
+  milestoneWebUrl,
+  milestonesWebUrl,
+  parseRepoUrl,
+  repoLabel,
+  repoWebUrl,
+} from '../lib/repo';
+import type { Server } from '../lib/repo';
 import type { CategoryKey, Project, Status, View } from '../lib/types';
 import { SEA_MAX } from '../lib/storage';
 import type { Seaway } from '../lib/world';
 import { cityHref, nameKey, seaKeys, seaSummary, seawaysOf } from '../lib/world';
 import { Portrait } from './portraits';
+import { RepoToken } from './repo-token';
 
 const MOOD_VAR = {
   ok: 'var(--ok)',
@@ -255,7 +266,8 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
       found.value = null;
       return false;
     }
-    if (found.value?.url === url || checking.value) return false;
+    // Nach einem Fehler neu prüfen (vielleicht ist inzwischen ein Token da).
+    if ((found.value?.url === url && found.value.ok) || checking.value) return false;
     checking.value = true;
     const res = await checkRepo(url);
     checking.value = false;
@@ -268,6 +280,11 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
   });
 
   const hit = found.value?.ok && found.value.url === repoUrl.value.trim() ? found.value : null;
+  // Server der eingetippten Adresse: Den Token gibt es gleich dazu, ohne erst zu prüfen.
+  const typed = parseRepoUrl(repoUrl.value);
+  const typedServer: Server | null = typed ? { kind: typed.kind, origin: typed.origin } : null;
+  // Nicht lesbar: vielleicht privat. Dann das Token-Feld gleich offen zeigen.
+  const failed = !!found.value && !found.value.ok && found.value.url === repoUrl.value.trim();
   const n = hit ? hit.remote.milestones.length : 0;
   const reached = hit ? hit.remote.milestones.filter((m) => m.done).length : 0;
 
@@ -313,10 +330,20 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
           {checking.value ? 'Prüfe …' : 'Prüfen'}
         </button>
       </div>
-      {found.value && !found.value.ok && found.value.url === repoUrl.value.trim() && (
+      {failed && (
         <p class="hint bad" role="alert">
-          {found.value.error}
+          {found.value!.ok ? '' : found.value!.error}
         </p>
+      )}
+      {typedServer && (
+        <RepoToken
+          key={typedServer.origin}
+          state={state}
+          server={typedServer}
+          open={failed && state.tokens?.logins[typedServer.origin] == null}
+          compact
+          onSaved$={$(() => check())}
+        />
       )}
       {hit && (
         <div class="repo-found" role="status">
@@ -446,6 +473,8 @@ const NewCity = component$<{ state: RealmState }>(({ state }) => {
 
 const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const newMs = useSignal('');
+  /** Neue Meilensteine einer verknüpften Stadt im Repo anlegen (nur mit Token). */
+  const msInRepo = useSignal(true);
   /** Andere Reiche zum Umsiedeln; null, solange die Auswahl zu ist. */
   const moveTo = useSignal<RealmInfo[] | null>(null);
   const target = useSignal('');
@@ -470,6 +499,11 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const ago = daysAgo(p.last);
   const allDone = p.ms.length > 0 && p.ms.every((m) => m.done) && p.status !== 'fertig';
   const ways = seawaysOf(p, state.sea ?? []);
+  /** Mit Token: verknüpfte Meilensteine lassen sich hier im Repo ändern. */
+  const writable = canWrite(state, p.repo);
+  const syncBusy = state.syncing.includes(id);
+  const toRepo = writable && msInRepo.value;
+  const adding = (state.writing ?? []).includes(id);
 
   return (
     <div class="city">
@@ -544,18 +578,27 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
         {p.ms.length === 0 && <li class="none">Noch keine Meilensteine.</li>}
         {p.ms.map((m) => {
           const linked = m.remote != null && p.repo;
+          const pending = (state.writing ?? []).includes(m.id);
+          const locked = !!linked && (!writable || pending || syncBusy);
           const meta = [
             m.due && !m.done && `fällig ${shortDate(m.due)}`,
             m.openIssues && `${m.openIssues} offen`,
           ].filter(Boolean);
           return (
-            <li key={m.id} class={{ done: m.done, linked: !!linked }}>
+            <li key={m.id} class={{ done: m.done, linked: !!linked, locked }}>
               <input
                 type="checkbox"
                 checked={m.done}
-                disabled={!!linked}
+                disabled={locked}
                 aria-label={m.t}
-                title={linked ? `Wird auf ${KIND_NAME[p.repo!.kind]} gepflegt` : undefined}
+                aria-busy={pending || undefined}
+                title={
+                  linked
+                    ? writable
+                      ? `Ändert den Meilenstein auf ${KIND_NAME[p.repo!.kind]}`
+                      : `Wird auf ${KIND_NAME[p.repo!.kind]} gepflegt. Mit Token hier abhakbar.`
+                    : undefined
+                }
                 onChange$={(_, el) => toggleMilestone(state, id, m.id, el.checked)}
               />
               <span>{m.t}</span>
@@ -570,6 +613,19 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
                   ×
                 </button>
               )}
+              {linked && !inTauri() && (
+                // Löschen und Umbenennen geht nur im Repo: dorthin führen.
+                <a
+                  class="x"
+                  href={milestoneWebUrl(p.repo!, m.remote!)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`„${m.t}“ auf ${KIND_NAME[p.repo!.kind]} öffnen`}
+                  title={`Auf ${KIND_NAME[p.repo!.kind]} öffnen, dort bearbeiten oder löschen`}
+                >
+                  ↗
+                </a>
+              )}
             </li>
           );
         })}
@@ -577,22 +633,48 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
       <form
         class="row nowrap gap-top-sm"
         preventdefault:submit
-        onSubmit$={() => {
-          addMilestone(state, id, newMs.value);
+        onSubmit$={async () => {
+          const t = newMs.value;
+          if (toRepo) {
+            if (!t.trim()) return;
+            await addRepoMilestone(state, id, t);
+            // Fehlgeschlagen: Text stehen lassen, damit man es noch einmal versuchen kann.
+            if (state.projects.find((x) => x.id === id)?.ms.some((m) => m.t === t.trim())) {
+              newMs.value = '';
+            }
+            return;
+          }
+          addMilestone(state, id, t);
           newMs.value = '';
         }}
       >
         <input
           class="inp"
           id="ms-new"
-          placeholder={p.repo ? 'Eigener Meilenstein (nur hier)' : 'Neuer Meilenstein'}
+          placeholder={
+            toRepo
+              ? `Neuer Meilenstein auf ${KIND_NAME[p.repo!.kind]}`
+              : p.repo
+                ? 'Eigener Meilenstein (nur hier)'
+                : 'Neuer Meilenstein'
+          }
           maxLength={120}
           bind:value={newMs}
         />
-        <button class="btn ghost sm" type="submit">
-          Hinzufügen
+        <button class="btn ghost sm" type="submit" disabled={toRepo && adding}>
+          {toRepo && adding ? 'Lege an …' : 'Hinzufügen'}
         </button>
       </form>
+      {writable && (
+        <label class="check gap-top-sm">
+          <input
+            type="checkbox"
+            checked={msInRepo.value}
+            onChange$={(_, el) => (msInRepo.value = el.checked)}
+          />
+          <span>Im Repo anlegen</span>
+        </label>
+      )}
 
       <RepoSection state={state} p={p} />
 
@@ -951,8 +1033,9 @@ const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p })
           </button>
         </form>
         <p class="hint">
-          Nur öffentliche Repos auf GitHub oder Gitea. Die Meilensteine von dort erscheinen hier und
-          werden beim Öffnen abgeglichen.
+          Repos auf GitHub oder Gitea. Die Meilensteine von dort erscheinen hier und werden beim
+          Öffnen abgeglichen. Private Repos brauchen einen Token, den du nach dem Verbinden
+          hinterlegst.
         </p>
       </>
     );
@@ -988,11 +1071,23 @@ const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p })
           >
             {busy ? 'Gleiche ab …' : 'Abgleichen'}
           </button>
+          {!inTauri() && (
+            <a
+              class="btn ghost sm"
+              href={milestonesWebUrl(r)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Dort bearbeiten oder löschen, danach hier abgleichen"
+            >
+              Meilensteine auf {KIND_NAME[r.kind]}
+            </a>
+          )}
           <button class="btn ghost sm" type="button" onClick$={() => unlinkRepo(state, id)}>
             Trennen
           </button>
         </div>
       </div>
+      <RepoToken state={state} server={{ kind: r.kind, origin: r.origin }} />
     </>
   );
 });

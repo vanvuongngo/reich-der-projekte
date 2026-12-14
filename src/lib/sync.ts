@@ -77,7 +77,8 @@ export function mergeMilestones(
   return { ms, added, removed, reached };
 }
 
-function fromRemote(r: RemoteMilestone, id: string): Milestone {
+/** Ein Meilenstein aus dem Repo, mit unserer Kennung. */
+export function fromRemote(r: RemoteMilestone, id: string): Milestone {
   const m: Milestone = {
     id,
     t: r.t,

@@ -2,6 +2,7 @@
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_process::init())
+    .invoke_handler(tauri::generate_handler![token_get, token_set, token_delete])
     .setup(|app| {
       // Der Updater braucht `plugins.updater` (Schlüssel und Adresse) in der Konfiguration.
       // scripts/tauri.mjs setzt sie nur, wenn TAURI_UPDATER_PUBKEY da ist (im Release-Build).
@@ -114,4 +115,46 @@ fn enable_client_certificate(app: &mut tauri::App) -> tauri::Result<()> {
       true
     });
   })
+}
+
+/// Name, unter dem die Tokens im Schlüsselbund stehen; je Server ein Eintrag (Konto = Adresse).
+const KEYRING_SERVICE: &str = "Reich der Projekte";
+
+/// Der Schlüsselbund kann blockieren (Entsperren, D-Bus), daher nicht im Hauptthread.
+async fn keyring_call<T: Send + 'static>(
+  f: impl FnOnce() -> keyring::Result<T> + Send + 'static,
+) -> Result<T, String> {
+  tauri::async_runtime::spawn_blocking(f)
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+/// Token für einen Server (z. B. `https://github.com`) aus dem Schlüsselbund, falls vorhanden.
+#[tauri::command]
+async fn token_get(origin: String) -> Result<Option<String>, String> {
+  keyring_call(move || {
+    match keyring::Entry::new(KEYRING_SERVICE, &origin)?.get_password() {
+      Ok(token) => Ok(Some(token)),
+      Err(keyring::Error::NoEntry) => Ok(None),
+      Err(e) => Err(e),
+    }
+  })
+  .await
+}
+
+#[tauri::command]
+async fn token_set(origin: String, token: String) -> Result<(), String> {
+  keyring_call(move || keyring::Entry::new(KEYRING_SERVICE, &origin)?.set_password(&token)).await
+}
+
+#[tauri::command]
+async fn token_delete(origin: String) -> Result<(), String> {
+  keyring_call(move || {
+    match keyring::Entry::new(KEYRING_SERVICE, &origin)?.delete_credential() {
+      Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+      Err(e) => Err(e),
+    }
+  })
+  .await
 }

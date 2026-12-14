@@ -2,8 +2,30 @@
 import type { CategoryKey, Milestone, Project, Realm, RepoLink, Status, View } from './types';
 import { LEVELS, STAT, level, progress } from './game';
 import { placeCity } from './hex';
-import { KIND_NAME, RepoError, fetchRepo, parseRepoUrl, repoLabel } from './repo';
-import type { RemoteRepo } from './repo';
+import {
+  KIND_NAME,
+  RepoError,
+  createRemoteMilestone,
+  fetchRepo,
+  parseRepoUrl,
+  repoLabel,
+  serverName,
+  setRemoteDone,
+  tokenOwner,
+} from './repo';
+import type { RemoteRepo, Server } from './repo';
+import {
+  TokenError,
+  forgetPassword,
+  isLocked,
+  lockTokens,
+  removeToken,
+  saveToken,
+  tokenFor,
+  tokenStatus,
+  unlock,
+} from './tokens';
+import type { TokenStatus } from './tokens';
 import { CloudError, loadSyncConfig, saveSyncConfig, syncOnce } from './cloud';
 import type { SyncConfig } from './cloud';
 import {
@@ -17,7 +39,7 @@ import {
 } from './merge';
 import { REALM_RENAMED, adoptRealmMeta, realmMeta } from './realms';
 import { SEA_MAX, loadRealm, newId, parseRealm, saveRealm } from './storage';
-import { mergeMilestones, repoFirst, unlinkMilestones } from './sync';
+import { fromRemote, mergeMilestones, repoFirst, unlinkMilestones } from './sync';
 import type { SeaCity } from './world';
 import { cityHref, seaCity } from './world';
 
@@ -40,6 +62,10 @@ export interface RealmState {
   pendingImport: string | null;
   /** Städte, deren Repo gerade abgeglichen wird. */
   syncing: string[];
+  /** Meilensteine, die gerade im Repo geändert oder angelegt werden (IDs, bzw. Stadt-ID beim Anlegen). */
+  writing?: string[];
+  /** Hinterlegte Tokens: Server → Konto, Passwort, gesperrt. Die Tokens selbst stehen nicht im Zustand. */
+  tokens?: TokenStatus;
   /** Gelöschte IDs mit Zeitpunkt, für den Abgleich zwischen Geräten. */
   deleted: Record<string, number>;
   /** Abgleich über den eigenen Abgleich-Dienst. */
@@ -231,13 +257,21 @@ export function setStatus(s: RealmState, id: string, status: Status) {
 
 export function toggleMilestone(s: RealmState, id: string, msId: string, done: boolean) {
   const p = find(s, id);
-  // Verknüpfte Meilensteine werden im Repo gepflegt.
-  if (!p || p.ms.some((m) => m.id === msId && m.remote != null)) return;
+  const target = p?.ms.find((m) => m.id === msId);
+  if (!p || !target) return;
+  // Verknüpfte Meilensteine werden im Repo gepflegt, ändern geht nur mit Token.
+  if (target.remote != null) return p.repo ? toggleRemote(s, id, msId, done) : undefined;
   const before = level(p);
   p.ms = p.ms.map((m) =>
     m.id === msId ? { ...m, done, doneAt: done ? Date.now() : null, at: Date.now() } : { ...m }
   );
   p.last = Date.now();
+  celebrate(s, p, before, msId, done);
+  commit(s);
+}
+
+/** Chronik und Meldung nach dem Abhaken: Aufstieg oder erreichter Meilenstein. */
+function celebrate(s: RealmState, p: Project, before: number, msId: string, done: boolean) {
   const after = level(p);
   const m = p.ms.find((x) => x.id === msId);
   if (after > before && after < 6) {
@@ -247,7 +281,61 @@ export function toggleMilestone(s: RealmState, id: string, msId: string, done: b
     log(s, `${p.name}: „${m.t}“ erreicht`, p);
     showToast(s, 'Meilenstein erreicht');
   }
+}
+
+const isWriting = (s: RealmState, key: string) => (s.writing ?? []).includes(key);
+const startWriting = (s: RealmState, key: string) => (s.writing = [...(s.writing ?? []), key]);
+const stopWriting = (s: RealmState, key: string) =>
+  (s.writing = (s.writing ?? []).filter((x) => x !== key));
+
+/** Ob für den Server dieses Repos ein Token da ist, also im Repo geändert werden kann. */
+export const canWrite = (s: RealmState, r?: Pick<RepoLink, 'origin'>) =>
+  !!r && s.tokens?.logins[r.origin] != null && !!tokenFor(r.origin);
+
+/** Schließt einen verknüpften Meilenstein im Repo oder öffnet ihn wieder, dann auch hier. */
+async function toggleRemote(
+  s: RealmState,
+  id: string,
+  msId: string,
+  done: boolean,
+  fetchFn?: Fetch
+) {
+  const start = find(s, id);
+  const target = start?.ms.find((m) => m.id === msId);
+  if (!start?.repo || target?.remote == null || isWriting(s, msId)) return;
+  const token = tokenFor(start.repo.origin);
+  if (!token) {
+    showToast(s, `Ändern im Repo geht nur mit Token für ${serverName(start.repo)}.`);
+    return;
+  }
+  const where = { ...start.repo };
+  startWriting(s, msId);
+  let res;
+  try {
+    res = await setRemoteDone(where, target.remote, done, token, fetchFn);
+  } catch (e) {
+    showToast(
+      s,
+      e instanceof RepoError ? e.message : `${repoLabel(where)} ließ sich nicht ändern.`
+    );
+    return;
+  } finally {
+    stopWriting(s, msId);
+  }
+  // Während der Anfrage kann sich die Stadt geändert haben.
+  const p = find(s, id);
+  if (!p || !p.ms.some((m) => m.id === msId)) return;
+  const before = level(p);
+  const now = Date.now();
+  p.ms = p.ms.map((m) =>
+    m.id === msId
+      ? { ...fromRemote(res, m.id), doneAt: res.done ? (res.doneAt ?? now) : null, at: now }
+      : { ...m }
+  );
+  p.last = now;
+  celebrate(s, p, before, msId, res.done);
   commit(s);
+  if (!res.done) showToast(s, `Im Repo wieder geöffnet`);
 }
 
 export function addMilestone(s: RealmState, id: string, text: string) {
@@ -258,6 +346,44 @@ export function addMilestone(s: RealmState, id: string, text: string) {
   p.ms = [...p.ms, { id: newId('m'), t, done: false, at: p.last }];
   touch(p, ['ms'], p.last);
   commit(s);
+}
+
+/** Legt einen Meilenstein im verknüpften Repo an und übernimmt ihn verknüpft in die Stadt. */
+export async function addRepoMilestone(s: RealmState, id: string, text: string, fetchFn?: Fetch) {
+  const start = find(s, id);
+  const t = text.trim();
+  if (!start?.repo || !t || isWriting(s, id)) return;
+  const token = tokenFor(start.repo.origin);
+  if (!token) {
+    showToast(s, `Anlegen im Repo geht nur mit Token für ${serverName(start.repo)}.`);
+    return;
+  }
+  const where = { ...start.repo };
+  startWriting(s, id);
+  let res;
+  try {
+    res = await createRemoteMilestone(where, t.slice(0, 120), token, fetchFn);
+  } catch (e) {
+    showToast(
+      s,
+      e instanceof RepoError ? e.message : `${repoLabel(where)} ließ sich nicht ändern.`
+    );
+    return;
+  } finally {
+    stopWriting(s, id);
+  }
+  const p = find(s, id);
+  const r = p?.repo;
+  if (!p || !r || r.origin !== where.origin || r.owner !== where.owner || r.name !== where.name) {
+    return;
+  }
+  // Ein Abgleich während der Anfrage kann ihn schon geholt haben.
+  if (p.ms.some((m) => m.remote === res.remote)) return;
+  p.last = Date.now();
+  p.ms = [...p.ms, { ...fromRemote(res, newId('m')), at: p.last }];
+  touch(p, ['ms'], p.last);
+  commit(s);
+  showToast(s, `Im Repo angelegt`);
 }
 
 export function removeMilestone(s: RealmState, id: string, msId: string) {
@@ -530,11 +656,19 @@ export async function syncProject(
 ): Promise<string | null> {
   const start = find(s, id);
   if (!start?.repo || s.syncing.includes(id)) return null;
+  // Gesperrter Token: ohne ihn abzurufen endet bei privaten Repos mit „nicht gefunden“.
+  if (isLocked(start.repo.origin)) {
+    const msg = `Der Token für ${serverName(start.repo)} ist gesperrt. Entsperre ihn unter dem Repo.`;
+    if (opts.manual) showToast(s, msg);
+    return msg;
+  }
+  // Läuft gerade eine Änderung im Repo, könnte der Abruf noch den alten Stand liefern.
+  if (start.ms.some((m) => isWriting(s, m.id)) || isWriting(s, id)) return null;
   const where = { ...start.repo };
   s.syncing = [...s.syncing, id];
   let remote: RemoteRepo;
   try {
-    remote = await fetchRepo(where, opts.fetchFn);
+    remote = await fetchRepo(where, opts.fetchFn, tokenFor(where.origin));
   } catch (e) {
     const msg =
       e instanceof RepoError ? e.message : `Abgleich mit ${repoLabel(where)} fehlgeschlagen.`;
@@ -646,14 +780,23 @@ export async function syncAll(s: RealmState, fetchFn?: Fetch, now = Date.now()) 
   );
   let error: string | null = null;
   let limited = false;
+  let locked = false;
   // Nacheinander: Ist das GitHub-Limit erreicht, bleiben die übrigen GitHub-Repos unberührt.
   for (const p of due) {
     if (limited && p.repo?.kind === 'github') continue;
+    // Gesperrter Token: nicht ohne versuchen, das endet bei privaten Repos mit „nicht gefunden“.
+    if (p.repo && isLocked(p.repo.origin)) {
+      locked = true;
+      continue;
+    }
     const e = await syncProject(s, p.id, { fetchFn });
     if (e && !error) error = e;
     if (e?.startsWith('GitHub-Limit')) limited = true;
   }
   if (error) showToast(s, error);
+  else if (locked) {
+    showToast(s, 'Repo-Tokens sind gesperrt. Zum Entsperren eine Stadt mit Repo öffnen.');
+  }
 }
 
 export type RepoCheck =
@@ -665,13 +808,104 @@ export async function checkRepo(input: string, fetchFn?: Fetch): Promise<RepoChe
   if (!where)
     return { ok: false, error: 'Das ist keine Repo-Adresse. Beispiel: github.com/besitzer/repo' };
   try {
-    return { ok: true, where, remote: await fetchRepo(where, fetchFn) };
+    return { ok: true, where, remote: await fetchRepo(where, fetchFn, tokenFor(where.origin)) };
   } catch (e) {
     return {
       ok: false,
       error: e instanceof RepoError ? e.message : `${repoLabel(where)} ließ sich nicht lesen.`,
     };
   }
+}
+
+/** Antwort von `setRepoToken`, wenn erst ein Passwort festgelegt oder eingegeben werden muss. */
+export const NEED_PASSWORD = 'NEED_PASSWORD';
+
+const tokenMessage = (e: unknown, fallback: string) =>
+  e instanceof TokenError || e instanceof RepoError ? e.message : fallback;
+
+/** Gleicht die Städte an einem Server neu ab, etwa nachdem ein Token dazukam. */
+async function resyncServer(s: RealmState, origins: string[], fetchFn?: Fetch) {
+  for (const p of s.projects) {
+    if (p.repo && origins.includes(p.repo.origin)) await syncProject(s, p.id, { fetchFn });
+  }
+}
+
+/**
+ * Prüft einen Token beim Server und hinterlegt ihn auf diesem Gerät: in der Desktop-App im
+ * Schlüsselbund, sonst mit dem Passwort verschlüsselt. Ohne Passwort, wenn eins nötig ist, kommt
+ * `NEED_PASSWORD` zurück; sonst eine Fehlermeldung oder null. Danach gleicht die App die Städte an
+ * diesem Server ab (private Repos).
+ */
+export async function setRepoToken(
+  s: RealmState,
+  server: Server,
+  token: string,
+  password?: string,
+  fetchFn?: Fetch
+): Promise<string | null> {
+  const t = token.trim();
+  if (!t) return 'Bitte einen Token eingeben.';
+  let login: string;
+  try {
+    login = await tokenOwner(server, t, fetchFn);
+  } catch (e) {
+    return tokenMessage(e, `${serverName(server)} ist nicht erreichbar.`);
+  }
+  let where: 'keychain' | 'encrypted';
+  try {
+    where = await saveToken(server.origin, t, login, password || undefined);
+  } catch (e) {
+    if (e instanceof TokenError && e.message === NEED_PASSWORD) return NEED_PASSWORD;
+    return tokenMessage(e, 'Der Token ließ sich nicht speichern.');
+  }
+  const before = s.tokens?.locked;
+  s.tokens = tokenStatus();
+  showToast(
+    s,
+    `Token für ${serverName(server)} hinterlegt (${login})` +
+      (where === 'keychain' ? ', im Schlüsselbund' : ', verschlüsselt')
+  );
+  // Mit dem Passwort kamen vielleicht auch andere Tokens frei.
+  const origins = before && !s.tokens.locked ? Object.keys(s.tokens.logins) : [server.origin];
+  await resyncServer(s, origins, fetchFn);
+  return null;
+}
+
+/**
+ * Entsperrt die Tokens mit dem Passwort. Liefert eine Fehlermeldung oder null.
+ */
+export async function unlockRepoTokens(
+  s: RealmState,
+  password: string,
+  fetchFn?: Fetch
+): Promise<string | null> {
+  try {
+    s.tokens = await unlock(password);
+  } catch (e) {
+    return tokenMessage(e, 'Entsperren fehlgeschlagen.');
+  }
+  showToast(s, 'Tokens entsperrt');
+  await resyncServer(s, Object.keys(s.tokens.logins), fetchFn);
+  return null;
+}
+
+/** Sperrt die Tokens wieder, bis das Passwort erneut eingegeben wird. */
+export function lockRepoTokens(s: RealmState) {
+  s.tokens = lockTokens();
+  showToast(s, 'Tokens gesperrt');
+}
+
+/** Passwort vergessen: verschlüsselte Tokens löschen, danach neu hinterlegen. */
+export function forgetTokenPassword(s: RealmState) {
+  s.tokens = forgetPassword();
+  showToast(s, 'Verschlüsselte Tokens gelöscht. Hinterlege sie neu, mit neuem Passwort.');
+}
+
+/** Vergisst den Token für einen Server. Verknüpfte Städte sind danach wieder nur lesbar. */
+export async function forgetRepoToken(s: RealmState, server: Server) {
+  await removeToken(server.origin);
+  s.tokens = tokenStatus();
+  showToast(s, `Token für ${serverName(server)} entfernt`);
 }
 
 /**
