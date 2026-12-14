@@ -2,6 +2,7 @@
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_process::init())
+    .plugin(tauri_plugin_opener::init())
     .invoke_handler(tauri::generate_handler![token_get, token_set, token_delete])
     .setup(|app| {
       // Der Updater braucht `plugins.updater` (Schlüssel und Adresse) in der Konfiguration.

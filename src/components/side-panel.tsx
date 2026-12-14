@@ -39,6 +39,7 @@ import type { CategoryKey, Project, Status, View } from '../lib/types';
 import { SEA_MAX } from '../lib/storage';
 import type { Seaway } from '../lib/world';
 import { cityHref, nameKey, seaKeys, seaSummary, seawaysOf } from '../lib/world';
+import { ExternalLink } from './external-link';
 import { Portrait } from './portraits';
 import { RepoToken } from './repo-token';
 
@@ -613,18 +614,16 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
                   ×
                 </button>
               )}
-              {linked && !inTauri() && (
+              {linked && (
                 // Löschen und Umbenennen geht nur im Repo: dorthin führen.
-                <a
+                <ExternalLink
                   class="x"
                   href={milestoneWebUrl(p.repo!, m.remote!)}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   aria-label={`„${m.t}“ auf ${KIND_NAME[p.repo!.kind]} öffnen`}
                   title={`Auf ${KIND_NAME[p.repo!.kind]} öffnen, dort bearbeiten oder löschen`}
                 >
                   ↗
-                </a>
+                </ExternalLink>
               )}
             </li>
           );
@@ -998,9 +997,6 @@ function since(t: number, now = Date.now()) {
   return `vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}`;
 }
 
-/** In der Desktop-App würde ein Link die App selbst wegnavigieren, dort nur Text zeigen. */
-const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-
 const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p }) => {
   const url = useSignal('');
   const id = p.id;
@@ -1054,13 +1050,7 @@ const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p })
     <>
       <span class="f">Repository</span>
       <div class="repo">
-        {inTauri() ? (
-          <b>{repoLabel(r)}</b>
-        ) : (
-          <a href={repoWebUrl(r)} target="_blank" rel="noopener noreferrer">
-            {repoLabel(r)}
-          </a>
-        )}
+        <ExternalLink href={repoWebUrl(r)}>{repoLabel(r)}</ExternalLink>
         <small>{facts.join(' · ')}</small>
         <div class="row gap-top-sm">
           <button
@@ -1071,17 +1061,13 @@ const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p })
           >
             {busy ? 'Gleiche ab …' : 'Abgleichen'}
           </button>
-          {!inTauri() && (
-            <a
-              class="btn ghost sm"
-              href={milestonesWebUrl(r)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Dort bearbeiten oder löschen, danach hier abgleichen"
-            >
-              Meilensteine auf {KIND_NAME[r.kind]}
-            </a>
-          )}
+          <ExternalLink
+            class="btn ghost sm"
+            href={milestonesWebUrl(r)}
+            title="Dort bearbeiten oder löschen, danach hier abgleichen"
+          >
+            Meilensteine auf {KIND_NAME[r.kind]}
+          </ExternalLink>
           <button class="btn ghost sm" type="button" onClick$={() => unlinkRepo(state, id)}>
             Trennen
           </button>

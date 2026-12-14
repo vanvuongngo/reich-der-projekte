@@ -14,6 +14,7 @@ import {
 import { serverName, tokenPageUrl } from '../lib/repo';
 import type { Server } from '../lib/repo';
 import { isLocked } from '../lib/tokens';
+import { ExternalLink } from './external-link';
 
 /** In der Desktop-App würde ein Link die App selbst wegnavigieren, dort nur Text zeigen. */
 const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -310,26 +311,14 @@ export const RepoToken = component$<{
         {github ? (
           <>
             Auf GitHub einen{' '}
-            {app ? (
-              'Fine-grained Token'
-            ) : (
-              <a href={tokenPageUrl(server)} target="_blank" rel="noopener noreferrer">
-                Fine-grained Token
-              </a>
-            )}{' '}
-            erstellen, mit Zugriff auf die Repos und der Berechtigung <b>Issues: Read and write</b>{' '}
-            (darunter fallen Meilensteine).
+            <ExternalLink href={tokenPageUrl(server)}>Fine-grained Token</ExternalLink> erstellen,
+            mit Zugriff auf die Repos und der Berechtigung <b>Issues: Read and write</b> (darunter
+            fallen Meilensteine).
           </>
         ) : (
           <>
             In Gitea unter{' '}
-            {app ? (
-              'Einstellungen → Anwendungen'
-            ) : (
-              <a href={tokenPageUrl(server)} target="_blank" rel="noopener noreferrer">
-                Einstellungen → Anwendungen
-              </a>
-            )}{' '}
+            <ExternalLink href={tokenPageUrl(server)}>Einstellungen → Anwendungen</ExternalLink>{' '}
             einen Token mit <b>issue: Lesen und Schreiben</b>, <b>repository: Lesen</b> und{' '}
             <b>user: Lesen</b> erstellen.
           </>

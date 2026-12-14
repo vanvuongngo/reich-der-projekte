@@ -226,8 +226,7 @@ Speichern und zeigt, wem er gehört. Mit Token:
 Löschen und Umbenennen verknüpfter Meilensteine geht weiterhin nur im Repo, denn dort können Issues
 und PRs daran hängen. Der kleine Pfeil ↗ neben einem verknüpften Meilenstein öffnet ihn im Repo,
 **Meilensteine auf GitHub/Gitea** unter dem Repo die Übersicht. Danach **Abgleichen**, dann
-verschwindet ein dort gelöschter Meilenstein auch hier. In der Desktop-App fehlen die Links, weil
-sie die App selbst wegnavigieren würden.
+verschwindet ein dort gelöschter Meilenstein auch hier.
 
 | Server | Token                                                                                                                                                             |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -325,6 +324,9 @@ das Release nur ein AppImage enthält.
 
 Die Daten liegen in der App im `localStorage` ihrer WebView, getrennt von den Daten im Browser.
 Übertragen lässt sich ein Reich mit **Mit Gerät abgleichen** oder Exportieren/Importieren.
+
+Links nach draußen (Repo, Meilensteine, Token-Seiten, Quellcode) öffnet die App im Browser des
+Systems (`tauri-plugin-opener`, erlaubt sind nur `http://`, `https://`, `mailto:` und `tel:`).
 
 Unter Linux schaltet die App in WebKitGTK WebRTC und die Kamera ein (`src-tauri/src/lib.rs`), das
 braucht WebKitGTK ab 2.38 mit WebRTC-Unterstützung. Unter macOS fragt das System beim ersten
