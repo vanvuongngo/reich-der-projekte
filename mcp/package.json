@@ -1,0 +1,27 @@
+{
+  "name": "reich-mcp",
+  "version": "0.2.0",
+  "description": "MCP-Server für Reich der Projekte: das Reich per KI lesen und ändern, als weiteres Gerät über den Abgleich-Dienst.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "reich-mcp": "dist/reich-mcp.js"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc -p . --noEmit",
+    "start": "node dist/reich-mcp.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "undici": "8.14.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

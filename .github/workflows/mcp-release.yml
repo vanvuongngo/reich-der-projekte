@@ -1,0 +1,64 @@
+name: MCP-Server
+
+# Baut den MCP-Server (mcp/) zu einer einzelnen Datei und hängt sie an das GitHub-Release.
+# Läuft, sobald ein Release veröffentlicht wird; von Hand mit Angabe des Release-Tags.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag, an das reich-mcp.js angehängt wird (z. B. v0.9.0)'
+        required: true
+
+permissions:
+  contents: write # Datei an das Release hängen
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    # Nur auf GitHub: Gitea führt .github/workflows ohnehin nicht aus, das Release entsteht dort.
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm --filter reich-mcp build
+
+      # Das Bündel muss ohne node_modules laufen: aus einem leeren Ordner starten. Ohne
+      # Konfiguration bricht es mit „Keine Konfiguration gefunden“ ab, ein fehlendes Modul
+      # gäbe ERR_MODULE_NOT_FOUND.
+      - name: Smoke test
+        run: |
+          DIR=$(mktemp -d)
+          cp mcp/dist/reich-mcp.js "$DIR/"
+          cd "$DIR"
+          OUT=$(HOME="$DIR" REICH_SYNC= node reich-mcp.js </dev/null 2>&1 || true)
+          echo "$OUT"
+          echo "$OUT" | grep -q 'Keine Konfiguration gefunden'
+
+      # --clobber: ein erneuter Lauf ersetzt die Dateien im Release.
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          mkdir -p out
+          cp mcp/dist/reich-mcp.js out/
+          (cd out && sha256sum reich-mcp.js > reich-mcp.js.sha256)
+          gh release upload "$TAG" out/* --clobber

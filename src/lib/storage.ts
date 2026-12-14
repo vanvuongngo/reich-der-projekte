@@ -49,6 +49,9 @@ export function saveRealm(realm: Realm, realmId = currentRealm().id): boolean {
 type Raw = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Höchstlänge für `by` in der Chronik (Name eines KI-Clients). */
+export const BY_MAX = 40;
+
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
 const posInt = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
@@ -222,6 +225,7 @@ function parseChronicle(v: unknown): ChronicleEntry[] {
         text,
         cat: cat || undefined,
         example: c.example === true || undefined,
+        by: str(c.by, BY_MAX) || undefined,
       },
     ];
   });

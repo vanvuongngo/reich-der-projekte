@@ -165,7 +165,7 @@ export function advisors(projects: Project[], now = Date.now()): Advice[] {
       ...ilka,
       mood: 'muted',
       before:
-        'Keiner aktiven Stadt fehlen Meilensteine. Lege in einer Stadt die nächsten Schritte fest.',
+        'Keine aktive oder pausierte Stadt hat offene Meilensteine. Lege in einer Stadt die nächsten Schritte fest.',
     });
   }
 

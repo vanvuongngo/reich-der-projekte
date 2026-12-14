@@ -818,6 +818,16 @@ a.x {
   border-radius: 50%;
   margin-right: 6px;
 }
+.chron .by {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 3px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
 
 .city h2 {
   font-family: var(--display);

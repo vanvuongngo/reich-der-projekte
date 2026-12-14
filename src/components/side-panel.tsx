@@ -243,6 +243,11 @@ const Chronicle = component$<{ state: RealmState }>(({ state }) => {
           <div>
             <span class="dot" style={`background:${c.cat ? CATS[c.cat].c : 'var(--muted)'}`} />
             {c.text}
+            {c.by && (
+              <span class="by" title={`Geändert von ${c.by}`}>
+                KI
+              </span>
+            )}
           </div>
         </li>
       ))}

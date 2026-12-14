@@ -398,6 +398,40 @@ Die App braucht dafür **HTTPS** (oder `localhost`), denn ohne sichere Verbindun
 keine Verschlüsselung frei. Läuft die App über HTTPS, muss auch der Dienst über HTTPS erreichbar
 sein, sonst blockiert der Browser die Anfragen.
 
+## Mit KI steuern
+
+Claude Code, Claude Desktop oder ein anderer MCP-Client kann dein Reich lesen und ändern: „Zeige
+die Städte“, „Hake Skizzen in Traumi ab“, „Was rät mir der Rat?“. Dafür gibt es einen
+MCP-Server, der als weiteres Gerät am [Abgleich-Dienst](#abgleich-dienst-für-unterwegs) hängt.
+Er entschlüsselt lokal; der Dienst sieht weiterhin nur verschlüsselte Daten. Änderungen stehen in
+der Chronik mit einem kleinen „KI“ daneben.
+
+Der Server ist eine einzelne Datei und braucht nur Node 26 oder neuer. Jedes Release hat sie als
+`reich-mcp.js` dabei, mit Prüfsumme:
+
+```sh
+mkdir -p ~/.local/share/reich-mcp && cd ~/.local/share/reich-mcp
+curl -fsSLO https://github.com/vanvuongngo/reich-der-projekte/releases/latest/download/reich-mcp.js
+curl -fsSLO https://github.com/vanvuongngo/reich-der-projekte/releases/latest/download/reich-mcp.js.sha256
+sha256sum -c reich-mcp.js.sha256
+```
+
+Dann den Sync-Code aus der App (unter Abgleich-Dienst) in `~/.config/reich-der-projekte/mcp.json`
+eintragen, Rechte 600, und den Server einbinden:
+
+```json
+{ "realms": [{ "slug": "reich", "sync": "RDS1,…" }] }
+```
+
+```sh
+chmod 600 ~/.config/reich-der-projekte/mcp.json
+claude mcp add reich -- node ~/.local/share/reich-mcp/reich-mcp.js
+```
+
+Der Sync-Code gibt vollen Zugriff auf das Reich: nie auf der Kommandozeile übergeben. Mehrere
+Reiche, nur Lesen, Client-Zertifikat, Löschen von Städten und alle Werkzeuge beschreibt
+[mcp/README.md](mcp/README.md).
+
 ## Eigene Porträts
 
 Die Berater im Ratssaal sind gezeichnete SVG-Porträts. Wer eigene Bilder möchte, legt sie als

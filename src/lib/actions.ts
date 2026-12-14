@@ -1,6 +1,15 @@
 /** Änderungen am Reich. Jede Aktion verändert den Zustand, schreibt die Chronik und speichert. */
-import type { CategoryKey, Milestone, Project, Realm, RepoLink, Status, View } from './types';
-import { LEVELS, STAT, level, progress } from './game';
+import type {
+  CategoryKey,
+  ChronicleEntry,
+  Milestone,
+  Project,
+  Realm,
+  RepoLink,
+  Status,
+  View,
+} from './types';
+import { LEVELS, level, progress } from './game';
 import { placeCity } from './hex';
 import {
   KIND_NAME,
@@ -38,17 +47,18 @@ import {
   touch,
 } from './merge';
 import { REALM_RENAMED, adoptRealmMeta, realmMeta } from './realms';
-import { SEA_MAX, loadRealm, newId, parseRealm, saveRealm } from './storage';
+import { loadRealm, newId, parseRealm, saveRealm } from './storage';
 import { fromRemote, mergeMilestones, repoFirst, unlinkMilestones } from './sync';
 import type { SeaCity } from './world';
 import { cityHref, seaCity } from './world';
-import { NEEDS_MAX, isDone, neededBy, wouldCycle } from './roads';
+import { OpError, apply, celebrate as celebrateIn } from './core/ops';
+import type { Op, Outcome } from './core/ops';
 
 export interface RealmState {
   loaded: boolean;
   storageOk: boolean;
   projects: Project[];
-  chronicle: { id: string; ts: number; text: string; cat?: CategoryKey; example?: boolean }[];
+  chronicle: ChronicleEntry[];
   view: View;
   sel: string | null;
   confirmDel: boolean;
@@ -152,6 +162,25 @@ function log(s: RealmState, text: string, p?: { cat: CategoryKey; example?: bool
 
 const find = (s: RealmState, id: string) => s.projects.find((p) => p.id === id);
 
+/**
+ * Führt eine Änderung aus dem Kern aus, dann Meldung und Speichern. Fehler, die man in der
+ * Oberfläche nicht auslösen kann (Stadt weg, verknüpfter Meilenstein), bleiben still.
+ */
+function run(s: RealmState, op: Op): Outcome | null {
+  let out: Outcome;
+  try {
+    out = apply(s, op);
+  } catch (e) {
+    if (!(e instanceof OpError)) throw e;
+    if (e.code !== 'NOT_FOUND' && e.code !== 'REMOTE_MILESTONE') showToast(s, e.message);
+    return null;
+  }
+  if (out.toast) showToast(s, out.toast);
+  // Nach der Meldung speichern: Ist der Speicher blockiert, soll dessen Warnung stehen bleiben.
+  if (out.changed) commit(s);
+  return out;
+}
+
 export function selectCity(s: RealmState, id: string) {
   s.sel = id;
   s.view = 'stadt';
@@ -184,82 +213,47 @@ export function createProject(
     repo?: RepoImport;
   }
 ) {
-  const name = input.name.trim();
-  if (!name) return;
-  const pos = placeCity(
-    input.cat,
-    s.projects.filter((p) => p.q != null).map((p) => ({ q: p.q!, r: p.r! }))
-  );
-  const now = Date.now();
-  const p: Project = {
-    id: newId('p'),
-    name,
+  const imp = input.repo;
+  const op: Op = {
+    type: 'createCity',
+    name: input.name,
     cat: input.cat,
     status: input.status,
-    ms: input.milestones
-      .split('\n')
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .map((t, i) => ({ id: newId('m') + i, t, done: false })),
-    q: pos.q,
-    r: pos.r,
-    note: '',
-    created: now,
-    last: now,
+    milestones: input.milestones.split('\n'),
   };
-  log(
-    s,
-    p.status === 'idee' ? `Späher melden eine neue Idee: ${name}` : `${name} wurde gegründet`,
-    p
-  );
-  // Repo-Daten übertragen, bevor die Stadt in den Zustand kommt.
-  const imp = input.repo;
-  if (imp?.mode === 'link') {
+  if (!imp) {
+    const out = run(s, op);
+    if (out?.id) selectCity(s, out.id);
+    return;
+  }
+  let out: Outcome;
+  try {
+    out = apply(s, op);
+  } catch {
+    return;
+  }
+  const p = find(s, out.id!)!;
+  if (imp.mode === 'link') {
     p.repo = { ...imp.where };
-    applyRemote(s, p, imp.remote, now);
+    applyRemote(s, p, imp.remote, p.created);
     p.ms = repoFirst(p.ms, imp.remote.milestones);
-  } else if (imp?.mode === 'copy') {
+  } else {
     const merged = mergeMilestones(p.ms, imp.remote.milestones, () => newId('m'));
     p.ms = unlinkMilestones(repoFirst(merged.ms, imp.remote.milestones));
     const n = imp.remote.milestones.length;
     log(
       s,
-      `${name}: ${n} ${n === 1 ? 'Meilenstein' : 'Meilensteine'} aus ${repoLabel(imp.where)} kopiert`,
+      `${p.name}: ${n} ${n === 1 ? 'Meilenstein' : 'Meilensteine'} aus ${repoLabel(imp.where)} kopiert`,
       p
     );
   }
-  s.projects = [...s.projects, p];
   commit(s);
-  showToast(
-    s,
-    p.repo
-      ? `Gegründet und mit ${repoLabel(p.repo)} verbunden`
-      : p.status === 'idee'
-        ? 'Idee im Nebel markiert'
-        : 'Stadt gegründet'
-  );
+  showToast(s, p.repo ? `Gegründet und mit ${repoLabel(p.repo)} verbunden` : out.toast!);
   selectCity(s, p.id);
 }
 
 export function setStatus(s: RealmState, id: string, status: Status) {
-  const p = find(s, id);
-  if (!p || p.status === status) return;
-  const before = p.status;
-  p.status = status;
-  p.last = Date.now();
-  touch(p, ['status'], p.last);
-  if (status === 'fertig') {
-    log(s, `${p.name} ist vollendet – ein Weltwunder!`, p);
-    const users = neededBy(p, s.projects);
-    if (users.length) {
-      const names = users.map((u) => u.name).join(', ');
-      log(s, `Straßen von ${p.name} nach ${names} sind gepflastert`, p);
-    }
-  } else if (status === 'aktiv' && before === 'idee')
-    log(s, `${p.name} wurde aus dem Nebel gegründet`, p);
-  else log(s, `${p.name}: ${STAT[before]} → ${STAT[status]}`, p);
-  commit(s);
-  if (status === 'fertig') showToast(s, 'Weltwunder vollendet!');
+  run(s, { type: 'setStatus', id, status });
 }
 
 export function toggleMilestone(s: RealmState, id: string, msId: string, done: boolean) {
@@ -268,26 +262,14 @@ export function toggleMilestone(s: RealmState, id: string, msId: string, done: b
   if (!p || !target) return;
   // Verknüpfte Meilensteine werden im Repo gepflegt, ändern geht nur mit Token.
   if (target.remote != null) return p.repo ? toggleRemote(s, id, msId, done) : undefined;
-  const before = level(p);
-  p.ms = p.ms.map((m) =>
-    m.id === msId ? { ...m, done, doneAt: done ? Date.now() : null, at: Date.now() } : { ...m }
-  );
-  p.last = Date.now();
-  celebrate(s, p, before, msId, done);
-  commit(s);
+  run(s, { type: 'setMilestoneDone', id, msId, done });
 }
 
 /** Chronik und Meldung nach dem Abhaken: Aufstieg oder erreichter Meilenstein. */
 function celebrate(s: RealmState, p: Project, before: number, msId: string, done: boolean) {
-  const after = level(p);
-  const m = p.ms.find((x) => x.id === msId);
-  if (after > before && after < 6) {
-    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${progress(p)} %)`, p);
-    showToast(s, `Aufstieg: ${LEVELS[after]}!`);
-  } else if (done && m) {
-    log(s, `${p.name}: „${m.t}“ erreicht`, p);
-    showToast(s, 'Meilenstein erreicht');
-  }
+  const out: { toast?: string } = {};
+  celebrateIn(p, before, msId, done, (text, q) => log(s, text, q), out);
+  if (out.toast) showToast(s, out.toast);
 }
 
 const isWriting = (s: RealmState, key: string) => (s.writing ?? []).includes(key);
@@ -346,13 +328,7 @@ async function toggleRemote(
 }
 
 export function addMilestone(s: RealmState, id: string, text: string) {
-  const p = find(s, id);
-  const t = text.trim();
-  if (!p || !t) return;
-  p.last = Date.now();
-  p.ms = [...p.ms, { id: newId('m'), t, done: false, at: p.last }];
-  touch(p, ['ms'], p.last);
-  commit(s);
+  run(s, { type: 'addMilestone', id, text });
 }
 
 /** Legt einen Meilenstein im verknüpften Repo an und übernimmt ihn verknüpft in die Stadt. */
@@ -394,27 +370,11 @@ export async function addRepoMilestone(s: RealmState, id: string, text: string, 
 }
 
 export function removeMilestone(s: RealmState, id: string, msId: string) {
-  const p = find(s, id);
-  if (!p || p.ms.some((m) => m.id === msId && m.remote != null)) return;
-  p.ms = p.ms.filter((m) => m.id !== msId);
-  tombstone(s.deleted, [msId]);
-  touch(p, ['ms']);
-  commit(s);
+  run(s, { type: 'removeMilestone', id, msId });
 }
 
 export function setManualProgress(s: RealmState, id: string, value: number) {
-  const p = find(s, id);
-  if (!p) return;
-  const before = level(p);
-  p.progress = value;
-  p.last = Date.now();
-  touch(p, ['progress'], p.last);
-  const after = level(p);
-  if (after > before && after < 6) {
-    log(s, `${p.name} steigt auf: jetzt ${LEVELS[after]} (${value} %)`, p);
-    showToast(s, `Aufstieg: ${LEVELS[after]}!`);
-  }
-  commit(s);
+  run(s, { type: 'setProgress', id, value });
 }
 
 export function updateFields(
@@ -422,22 +382,12 @@ export function updateFields(
   id: string,
   patch: Partial<Pick<Project, 'name' | 'cat' | 'note'>>
 ) {
-  const p = find(s, id);
-  if (!p) return;
-  Object.assign(p, patch);
-  touch(p, Object.keys(patch) as (keyof typeof patch)[]);
-  commit(s);
+  run(s, { type: 'updateCity', id, patch });
 }
 
 export function deleteProject(s: RealmState, id: string) {
-  const p = find(s, id);
-  if (!p) return;
-  s.projects = s.projects.filter((x) => x.id !== id);
-  tombstone(s.deleted, [id]);
-  log(s, `${p.name} wurde aufgegeben`, p);
-  commit(s);
+  if (!run(s, { type: 'deleteCity', id })) return;
   setView(s, 'rat');
-  showToast(s, 'Stadt aufgegeben');
 }
 
 /** Ziel beim Umsiedeln: ein anderes Reich in diesem Browser. */
@@ -489,51 +439,22 @@ export function moveProject(s: RealmState, id: string, to: MoveTarget, fromName:
   return true;
 }
 
-/**
- * Seeweg-Thema einer Stadt setzen: undefined = automatisch über den Namen, '' = keine Seewege,
- * sonst ein eigenes Thema.
- */
 /** Straße anlegen: `id` braucht `needId`. Kein Kreis, nicht sich selbst, nicht doppelt. */
 export function addNeed(s: RealmState, id: string, needId: string) {
-  const p = find(s, id);
-  const need = find(s, needId);
-  if (!p || !need || (p.needs ?? []).includes(needId)) return;
-  if (wouldCycle(s.projects, id, needId)) {
-    showToast(s, `${need.name} braucht schon ${p.name}. Ein Kreis geht nicht.`);
-    return;
-  }
-  if ((p.needs ?? []).length >= NEEDS_MAX) {
-    showToast(s, `Höchstens ${NEEDS_MAX} Straßen pro Stadt.`);
-    return;
-  }
-  p.needs = [...(p.needs ?? []), needId];
-  touch(p, ['needs']);
-  log(s, `Straße von ${need.name} nach ${p.name}: ${p.name} braucht ${need.name}`, p);
-  commit(s);
-  showToast(s, isDone(need) ? 'Straße gebaut' : `Straße im Bau, bis ${need.name} fertig ist`);
+  run(s, { type: 'addRoad', id, needId });
 }
 
 /** Straße abreißen: `id` braucht `needId` nicht mehr. Auch Verweise auf verschwundene Städte. */
 export function removeNeed(s: RealmState, id: string, needId: string) {
-  const p = find(s, id);
-  if (!p || !(p.needs ?? []).includes(needId)) return;
-  const rest = p.needs!.filter((x) => x !== needId);
-  p.needs = rest.length ? rest : undefined;
-  touch(p, ['needs']);
-  const need = find(s, needId);
-  if (need) log(s, `Straße von ${need.name} nach ${p.name} abgerissen`, p);
-  commit(s);
+  run(s, { type: 'removeRoad', id, needId });
 }
 
+/**
+ * Seeweg-Thema einer Stadt setzen: undefined = automatisch über den Namen, '' = keine Seewege,
+ * sonst ein eigenes Thema.
+ */
 export function setSeaTopic(s: RealmState, id: string, topic: string | undefined) {
-  const p = find(s, id);
-  if (!p) return;
-  const v = topic == null ? undefined : topic.trim().slice(0, SEA_MAX);
-  if ((p.sea ?? null) === (v ?? null)) return;
-  if (v == null) delete p.sea;
-  else p.sea = v;
-  touch(p, ['sea']);
-  commit(s);
+  run(s, { type: 'setSeaTopic', id, topic });
 }
 
 /** Ziel beim Gründen über einen Seeweg: ein anderes Reich in diesem Browser. */

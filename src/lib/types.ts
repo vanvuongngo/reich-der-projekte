@@ -76,6 +76,8 @@ export interface ChronicleEntry {
   text: string;
   cat?: CategoryKey;
   example?: boolean;
+  /** Wer die Änderung gemacht hat, wenn nicht die App selbst: z. B. der Name eines KI-Clients. */
+  by?: string;
 }
 
 export interface Realm {
