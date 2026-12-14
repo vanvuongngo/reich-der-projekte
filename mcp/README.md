@@ -141,6 +141,7 @@ Lesen:
 | `set_status`         | idee, aktiv, pausiert oder fertig (Weltwunder)         |
 | `add_milestone`      | Meilenstein anhängen                                   |
 | `set_milestone_done` | Meilenstein abhaken oder wieder öffnen                 |
+| `rename_milestone`   | Meilenstein umbenennen                                 |
 | `remove_milestone`   | Meilenstein löschen                                    |
 | `set_progress`       | Fortschritt von Hand, nur für Städte ohne Meilensteine |
 | `add_road`           | Straße „city braucht needs“ bauen                      |

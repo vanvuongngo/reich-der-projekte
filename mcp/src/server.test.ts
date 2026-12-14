@@ -396,6 +396,25 @@ describe('MCP-Server, schreiben', () => {
     expect(add.structuredContent).toMatchObject({ milestone: { text: 'Fundament', done: false } });
     const turm = (await current(KEY_A))!.projects.find((p) => p.id === 'p3')!;
     expect(turm.ms.map((m) => m.t)).toEqual(['Fundament']);
+
+    const ren = await call(client, 'rename_milestone', {
+      city: 'Turm',
+      milestone: 'Fundament',
+      text: 'Keller',
+    });
+    expect(ren.structuredContent).toMatchObject({
+      changed: true,
+      message: '„Fundament“ heißt jetzt „Keller“',
+      milestone: { text: 'Keller', done: false },
+    });
+    const turm2 = (await current(KEY_A))!.projects.find((p) => p.id === 'p3')!;
+    expect(turm2.ms.map((m) => m.t)).toEqual(['Keller']);
+    const empty = await call(client, 'rename_milestone', {
+      city: 'Turm',
+      milestone: 'Keller',
+      text: '',
+    });
+    expect(empty.isError).toBe(true);
   });
 
   it('Regeln des Reichs gelten: Kreise, Mehrdeutigkeit, nur lesen', async () => {

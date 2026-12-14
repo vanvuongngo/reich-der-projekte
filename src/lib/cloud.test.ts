@@ -4,15 +4,21 @@ import type { RealmState } from './actions';
 import { cloudConnect, cloudDisconnect, cloudIdle, cloudSync } from './actions';
 import {
   CloudError,
+  INTERVAL_CHOICES,
+  INTERVAL_DEFAULT,
+  INTERVAL_KEY,
   checkServer,
   decryptRealm,
   deriveKeys,
   encryptRealm,
+  intervalLabel,
   joinElsewhere,
   loadSyncConfig,
+  loadSyncInterval,
   newSyncKey,
   parseSyncCode,
   peekRealm,
+  saveSyncInterval,
   syncCode,
   syncOnce,
 } from './cloud';
@@ -484,5 +490,51 @@ describe('Vor dem Verbinden nachsehen', () => {
     expect(r.nameAt).toBeUndefined();
     openRealm('?reich=arbeit');
     expect(loadSyncConfig()).toEqual(c);
+  });
+});
+
+describe('Abstand für den Abgleich im Hintergrund', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('ist ohne Einstellung zwei Minuten', () => {
+    expect(loadSyncInterval()).toBe(INTERVAL_DEFAULT);
+    expect(INTERVAL_DEFAULT).toBe(2);
+  });
+
+  it('merkt sich die Wahl, auch „aus“', () => {
+    saveSyncInterval(1440);
+    expect(loadSyncInterval()).toBe(1440);
+    saveSyncInterval(0);
+    expect(loadSyncInterval()).toBe(0);
+  });
+
+  it('nimmt nur die angebotenen Werte', () => {
+    saveSyncInterval(5);
+    saveSyncInterval(10);
+    expect(loadSyncInterval()).toBe(5);
+    store.set(INTERVAL_KEY, 'abc');
+    expect(loadSyncInterval()).toBe(INTERVAL_DEFAULT);
+    store.set(INTERVAL_KEY, '');
+    expect(loadSyncInterval()).toBe(INTERVAL_DEFAULT);
+  });
+
+  it('benennt die Stufen', () => {
+    expect(INTERVAL_CHOICES.map(intervalLabel)).toEqual([
+      'Aus – nur beim Öffnen und nach Änderungen',
+      'Alle 2 Minuten',
+      'Alle 5 Minuten',
+      'Alle 15 Minuten',
+      'Jede Stunde',
+      'Einmal am Tag',
+    ]);
   });
 });

@@ -14,7 +14,7 @@ import { LEVELS, STAT, level, progress } from '../game';
 import { placeCity } from '../hex';
 import { CHRONICLE_LIMIT, tombstone, touch } from '../merge';
 import { NEEDS_MAX, isDone, neededBy, wouldCycle } from '../roads';
-import { SEA_MAX, newId } from '../storage';
+import { MS_TEXT_MAX, SEA_MAX, newId } from '../storage';
 
 /** Der Teil des Zustands, den Änderungen brauchen. Passt auf den Store der App und auf ein Realm. */
 export interface Draft {
@@ -41,6 +41,7 @@ export type Op =
   | { type: 'addMilestone'; id: string; text: string }
   | { type: 'setMilestoneDone'; id: string; msId: string; done: boolean }
   | { type: 'removeMilestone'; id: string; msId: string }
+  | { type: 'renameMilestone'; id: string; msId: string; text: string }
   | { type: 'setProgress'; id: string; value: number }
   | { type: 'addRoad'; id: string; needId: string }
   | { type: 'removeRoad'; id: string; needId: string }
@@ -212,6 +213,19 @@ export function apply(d: Draft, op: Op, ctx: Ctx = defaultCtx()): Outcome {
       p.ms = p.ms.filter((m) => m.id !== op.msId);
       tombstone(d.deleted, [op.msId], now);
       touch(p, ['ms'], now);
+      return out;
+    }
+
+    case 'renameMilestone': {
+      const p = findCity(d, op.id);
+      const target = p.ms.find((m) => m.id === op.msId);
+      if (!target) throw new OpError('NOT_FOUND', 'Diesen Meilenstein gibt es nicht.');
+      if (target.remote != null) throw remoteError();
+      const t = op.text.trim().slice(0, MS_TEXT_MAX);
+      if (!t) throw new OpError('INVALID', 'Der Meilenstein braucht einen Text.');
+      if (t === target.t) return unchanged();
+      // Der eigene Zeitstempel reicht: Beim Abgleich gewinnt die neuere Fassung des Meilensteins.
+      p.ms = p.ms.map((m) => (m.id === op.msId ? { ...m, t, at: now } : { ...m }));
       return out;
     }
 

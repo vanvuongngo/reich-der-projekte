@@ -383,8 +383,11 @@ In der App unter **Abgleich-Dienst**:
    Kamera-App des anderen Geräts scannen oder den Link hinüberschicken. Das andere Gerät zeigt
    den Dienst an und verbindet erst nach Bestätigung.
 3. Danach gleicht die App von selbst ab: beim Öffnen, beim Zurückwechseln in die App, wenn das
-   Netz wieder da ist, und wenige Sekunden nach jeder Änderung. Der grüne Punkt am Knopf zeigt
-   die Verbindung, rot einen Fehler.
+   Netz wieder da ist, wenige Sekunden nach jeder Änderung und alle zwei Minuten, solange die App
+   sichtbar ist. So kommen auch Änderungen anderer Geräte oder der KI an, ohne dass du etwas tust.
+   Den Abstand stellst du im selben Fenster ein (aus, 2, 5, 15 oder 60 Minuten oder einmal am
+   Tag); er gilt für dieses Gerät. Der grüne Punkt am Knopf zeigt die Verbindung, rot einen
+   Fehler.
 
 Der Sync-Code ist der Schlüssel zu deinem Reich: Wer ihn hat, kann es lesen und ändern. Gib ihn
 nur an eigene Geräte. Uhrenvergleich und Prüfung auf Zeitangaben aus der Zukunft gelten auch

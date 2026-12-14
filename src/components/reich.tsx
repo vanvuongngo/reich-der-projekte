@@ -28,7 +28,7 @@ import {
   setCurrentRealm,
 } from '../lib/realms';
 import { cityFromHash, hashFor, isWorld, seaCities } from '../lib/world';
-import { loadSyncConfig } from '../lib/cloud';
+import { INTERVAL_CHANGED, INTERVAL_KEY, loadSyncConfig, loadSyncInterval } from '../lib/cloud';
 import { futureMessage, futureStamp } from '../lib/merge';
 import { shouldStartTour } from '../lib/tour';
 import { Cloud } from './cloud';
@@ -142,7 +142,8 @@ export const Reich = component$(() => {
       state.tokens = t;
       return syncAll(state);
     });
-    // Mit dem Abgleich-Dienst beim Start, beim Zurückkehren in die App und wenn das Netz wieder da ist.
+    // Mit dem Abgleich-Dienst beim Start, beim Zurückkehren in die App, wenn das Netz wieder da ist
+    // und im eingestellten Abstand, solange die App sichtbar ist (etwa für Änderungen der KI).
     if (loadSyncConfig()) {
       state.cloud.on = true;
       void cloudSync(state);
@@ -151,10 +152,20 @@ export const Reich = component$(() => {
       if (state.cloud.on && document.visibilityState === 'visible') void cloudSync(state);
     };
     document.addEventListener('visibilitychange', again);
+    let ticker: ReturnType<typeof setInterval> | undefined;
+    const tick = () => {
+      clearInterval(ticker);
+      const minutes = loadSyncInterval();
+      ticker = minutes ? setInterval(again, minutes * 60_000) : undefined;
+    };
+    tick();
+    window.addEventListener(INTERVAL_CHANGED, tick);
     // Ein anderer Tab hat dieses Reich gespeichert: übernehmen statt überschreiben.
     const key = scopedKey(REALM_KEY);
     window.addEventListener('storage', (e) => {
       if (e.key === key && e.newValue) absorbStored(state, e.newValue);
+      // Abstand in einem anderen Tab geändert.
+      else if (e.key === INTERVAL_KEY) tick();
       // Ein anderes Reich hat sich geändert (anderer Tab): Seewege neu bestimmen.
       else if (e.key?.startsWith(REALM_KEY) || e.key === null) readSea();
     });

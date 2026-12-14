@@ -94,6 +94,32 @@ describe('apply', () => {
       'REMOTE_MILESTONE'
     );
     expect(fails(d, { type: 'removeMilestone', id: 'p1', msId: 'a' })).toBe('REMOTE_MILESTONE');
+    expect(fails(d, { type: 'renameMilestone', id: 'p1', msId: 'a', text: 'B' })).toBe(
+      'REMOTE_MILESTONE'
+    );
+  });
+
+  it('umbenennen setzt Text und Zeitstempel, ohne Chronik', () => {
+    const d = draft({ projects: [project({ ms: ms(2, 1) })] });
+    const out = apply(
+      d,
+      { type: 'renameMilestone', id: 'p1', msId: 'm0', text: '  Fundament  ' },
+      ctx()
+    );
+    expect(out.changed).toBe(true);
+    expect(out.log).toEqual([]);
+    expect(d.projects[0].ms[0]).toMatchObject({ t: 'Fundament', done: true, at: NOW });
+    expect(d.projects[0].ms[1].t).toBe('Schritt 2');
+    // Gleicher Text: keine Änderung. Leer: Fehler. Zu lang: gekürzt wie beim Speichern.
+    expect(
+      apply(d, { type: 'renameMilestone', id: 'p1', msId: 'm0', text: 'Fundament' }, ctx()).changed
+    ).toBe(false);
+    expect(fails(d, { type: 'renameMilestone', id: 'p1', msId: 'm0', text: ' ' })).toBe('INVALID');
+    expect(fails(d, { type: 'renameMilestone', id: 'p1', msId: 'nix', text: 'x' })).toBe(
+      'NOT_FOUND'
+    );
+    apply(d, { type: 'renameMilestone', id: 'p1', msId: 'm1', text: 'x'.repeat(300) }, ctx());
+    expect(d.projects[0].ms[1].t).toHaveLength(120);
   });
 
   it('Fortschritt von Hand nur ohne Meilensteine und zwischen 0 und 100', () => {
@@ -153,6 +179,7 @@ describe('apply und der Abgleich zwischen Geräten', () => {
     { type: 'addMilestone', id: 'p1', text: 'Noch einer' },
     { type: 'setMilestoneDone', id: 'p1', msId: 'm1', done: true },
     { type: 'removeMilestone', id: 'p1', msId: 'm2' },
+    { type: 'renameMilestone', id: 'p1', msId: 'm0', text: 'Neuer Text' },
     { type: 'setProgress', id: 'p2', value: 70 },
     { type: 'addRoad', id: 'p2', needId: 'p1' },
     { type: 'setSeaTopic', id: 'p1', topic: 'Thema' },

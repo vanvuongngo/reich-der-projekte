@@ -51,6 +51,8 @@ type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** Höchstlänge für `by` in der Chronik (Name eines KI-Clients). */
 export const BY_MAX = 40;
+/** Längster Text eines Meilensteins, auch für Eingabefelder und MCP-Werkzeuge. */
+export const MS_TEXT_MAX = 120;
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -74,7 +76,7 @@ function parseMilestones(v: unknown, seen: Set<string>): Milestone[] {
   // Jede Repo-Kennung nur einmal pro Stadt, sonst stünde ein Meilenstein doppelt da.
   const remotes = new Set<number>();
   return v.filter(isObj).flatMap((m) => {
-    const t = str(m.t, 120);
+    const t = str(m.t, MS_TEXT_MAX);
     if (!t) return [];
     const done = m.done === true;
     const ms: Milestone = {

@@ -119,6 +119,40 @@ export function saveSyncConfig(cfg: SyncConfig | null, id?: string) {
   }
 }
 
+/** Wie oft eine sichtbare App beim Dienst nachsieht, in Minuten; 0 = nie. Gilt fürs Gerät. */
+export const INTERVAL_KEY = 'reich-der-projekte:sync-interval';
+export const INTERVAL_CHOICES = [0, 2, 5, 15, 60, 1440] as const;
+export const INTERVAL_DEFAULT = 2;
+
+/** Text für die Auswahl: „Alle 2 Minuten“, „Jede Stunde“, „Einmal am Tag“. */
+export function intervalLabel(minutes: number): string {
+  if (!minutes) return 'Aus – nur beim Öffnen und nach Änderungen';
+  if (minutes === 1440) return 'Einmal am Tag';
+  if (minutes === 60) return 'Jede Stunde';
+  return `Alle ${minutes} Minuten`;
+}
+/** Ereignis am window: Der Abstand wurde auf diesem Gerät geändert. */
+export const INTERVAL_CHANGED = 'reich-abgleich-takt';
+
+export function loadSyncInterval(): number {
+  try {
+    const raw = localStorage.getItem(INTERVAL_KEY);
+    return INTERVAL_CHOICES.find((m) => String(m) === raw) ?? INTERVAL_DEFAULT;
+  } catch {
+    return INTERVAL_DEFAULT;
+  }
+}
+
+export function saveSyncInterval(minutes: number) {
+  if (!(INTERVAL_CHOICES as readonly number[]).includes(minutes)) return;
+  try {
+    localStorage.setItem(INTERVAL_KEY, String(minutes));
+  } catch {
+    // ohne localStorage nur bis zum Neuladen
+  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(INTERVAL_CHANGED));
+}
+
 /**
  * Verbindet ein anderes Reich dieses Geräts, oder ein neues, mit dem Dienst. Geöffnet wird es
  * danach über seine Adresse und gleicht beim Start ab. Liefert seinen Kurznamen.

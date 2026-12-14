@@ -4,15 +4,20 @@ import type { RealmState } from '../lib/actions';
 import { cloudConnect, cloudDisconnect, cloudSync, syncAll } from '../lib/actions';
 import type { SyncConfig } from '../lib/cloud';
 import {
+  INTERVAL_CHOICES,
+  INTERVAL_DEFAULT,
   SYNC_HASH,
   checkServer,
   cleanServer,
   cryptoAvailable,
+  intervalLabel,
   joinElsewhere,
   loadSyncConfig,
+  loadSyncInterval,
   newSyncKey,
   parseSyncCode,
   peekRealm,
+  saveSyncInterval,
   syncCode,
   syncLink,
 } from '../lib/cloud';
@@ -38,6 +43,8 @@ interface Ui {
   peek: Peek;
   scanning: boolean;
   hasCamera: boolean;
+  /** Abstand für den Abgleich im Hintergrund, in Minuten; 0 = aus. */
+  interval: number;
   busy: boolean;
   message: string;
   /** Code oder Link für weitere Geräte. */
@@ -101,6 +108,7 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     peek: noPeek(),
     scanning: false,
     hasCamera: false,
+    interval: INTERVAL_DEFAULT,
     busy: false,
     message: '',
     link: '',
@@ -119,6 +127,7 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
 
   const openDialog = $(async () => {
     ui.crypto = cryptoAvailable();
+    ui.interval = loadSyncInterval();
     await home();
     if (!dialog.value?.open) dialog.value?.showModal();
     try {
@@ -519,12 +528,31 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
             <>
               <p>
                 Verbunden mit <b>{host(loadSyncConfig()?.server ?? '')}</b>. Änderungen gehen von
-                selbst hinüber; beim Öffnen der App kommt Neues von deinen anderen Geräten.
+                selbst hinüber; Neues von deinen anderen Geräten kommt beim Öffnen der App und im
+                gewählten Abstand.
               </p>
               <p class="muted" role="status">
                 {c.busy ? 'Gleicht gerade ab …' : `Zuletzt abgeglichen: ${since(c.last)}`}
               </p>
               {c.error && <p class="hint bad">{c.error}</p>}
+              <label class="f gap-top" for="cloud-interval">
+                Nachsehen, solange die App offen ist
+              </label>
+              <select
+                class="inp"
+                id="cloud-interval"
+                value={String(ui.interval)}
+                onChange$={(_, el) => {
+                  ui.interval = Number(el.value);
+                  saveSyncInterval(ui.interval);
+                }}
+              >
+                {INTERVAL_CHOICES.map((m) => (
+                  <option key={m} value={String(m)} selected={m === ui.interval}>
+                    {intervalLabel(m)}
+                  </option>
+                ))}
+              </select>
               <span class="row gap-top">
                 <button
                   class="btn sm"

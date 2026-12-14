@@ -10,6 +10,7 @@ import { CATS, LEVELS, STAT, advisors, daysAgo, isStale, level, progress } from 
 import { isDone, needsOf, neededBy, waitingFor } from '../roads';
 import { OpError, apply } from './ops';
 import type { Ctx, Op } from './ops';
+import { MS_TEXT_MAX } from '../storage';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -400,6 +401,7 @@ const milestone: JsonSchema = {
   maxLength: 200,
   description: 'Kennung (m…) oder genauer Text des Meilensteins.',
 };
+const msText: JsonSchema = { type: 'string', minLength: 1, maxLength: MS_TEXT_MAX };
 const milestoneOut: JsonSchema = {
   type: 'object',
   properties: { id: { type: 'string' }, text: { type: 'string' }, done: { type: 'boolean' } },
@@ -460,7 +462,7 @@ export const createCity: WriteTool = {
       status: { ...status, default: 'idee' },
       milestones: {
         type: 'array',
-        items: { type: 'string', minLength: 1, maxLength: 200 },
+        items: msText,
         maxItems: 50,
       },
       note: { type: 'string', maxLength: 2000 },
@@ -556,7 +558,7 @@ export const addMilestone: WriteTool = {
     'lokal, nicht im Repo.',
   inputSchema: {
     type: 'object',
-    properties: { city, text: { type: 'string', minLength: 1, maxLength: 200 } },
+    properties: { city, text: msText },
     required: ['city', 'text'],
     additionalProperties: false,
   },
@@ -622,6 +624,34 @@ export const removeMilestone: WriteTool = {
     const m = resolveMilestone(p, str(args.milestone) ?? '');
     const out = exec(realm, { type: 'removeMilestone', id: p.id, msId: m.id }, ctx, p.id);
     if (!out.message) out.message = `„${m.t}“ entfernt`;
+    return out;
+  },
+};
+
+export const renameMilestone: WriteTool = {
+  name: 'rename_milestone',
+  title: 'Meilenstein umbenennen',
+  description:
+    'Gibt einem Meilenstein einen neuen Text. Meilensteine aus einem verknüpften Repo werden ' +
+    'dort umbenannt, nicht hier.',
+  inputSchema: {
+    type: 'object',
+    properties: { city, milestone, text: msText },
+    required: ['city', 'milestone', 'text'],
+    additionalProperties: false,
+  },
+  outputSchema: writeOutput({ milestone: milestoneOut }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  run(realm, args, ctx) {
+    const p = cityOf(realm, args);
+    const m = resolveMilestone(p, str(args.milestone) ?? '');
+    const text = str(args.text) ?? '';
+    const out = exec(realm, { type: 'renameMilestone', id: p.id, msId: m.id, text }, ctx, p.id);
+    if (out.changed && !out.message) out.message = `„${m.t}“ heißt jetzt „${text.trim()}“`;
+    out.milestone = msOut(
+      realm.projects.find((x) => x.id === p.id)!,
+      m.id
+    );
     return out;
   },
 };
@@ -728,6 +758,7 @@ export const WRITE_TOOLS: WriteTool[] = [
   setStatus,
   addMilestone,
   setMilestoneDone,
+  renameMilestone,
   removeMilestone,
   setProgress,
   addRoad,

@@ -917,14 +917,34 @@ textarea.inp {
   padding: 0;
   color: var(--muted);
 }
-.ms li.done span {
+.ms li.done span,
+.ms li.done .ms-t {
   color: var(--muted);
   text-decoration: line-through;
 }
-.ms span {
+.ms span,
+.ms-t,
+.ms-edit {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* Text eines eigenen Meilensteins: sieht aus wie Text, ein Klick öffnet das Feld zum Umbenennen. */
+.ms-t {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+.ms li:not(.done) .ms-t:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.ms .ms-edit {
+  padding: 2px 6px;
 }
 .ms input[type='checkbox'] {
   width: 17px;

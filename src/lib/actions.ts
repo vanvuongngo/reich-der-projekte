@@ -373,6 +373,10 @@ export function removeMilestone(s: RealmState, id: string, msId: string) {
   run(s, { type: 'removeMilestone', id, msId });
 }
 
+export function renameMilestone(s: RealmState, id: string, msId: string, text: string) {
+  run(s, { type: 'renameMilestone', id, msId, text });
+}
+
 export function setManualProgress(s: RealmState, id: string, value: number) {
   run(s, { type: 'setProgress', id, value });
 }

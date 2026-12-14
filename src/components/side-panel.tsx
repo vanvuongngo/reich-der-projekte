@@ -12,6 +12,7 @@ import {
   foundElsewhere,
   moveProject,
   removeMilestone,
+  renameMilestone,
   removeNeed,
   selectCity,
   setManualProgress,
@@ -38,7 +39,7 @@ import {
 } from '../lib/repo';
 import type { Server } from '../lib/repo';
 import type { CategoryKey, Project, Status, View } from '../lib/types';
-import { SEA_MAX } from '../lib/storage';
+import { MS_TEXT_MAX, SEA_MAX } from '../lib/storage';
 import type { Seaway } from '../lib/world';
 import { cityHref, nameKey, seaKeys, seaSummary, seawaysOf } from '../lib/world';
 import { ExternalLink } from './external-link';
@@ -488,6 +489,20 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const moveTo = useSignal<RealmInfo[] | null>(null);
   const target = useSignal('');
   const moveBox = useSignal<HTMLElement>();
+  /** Meilenstein, dessen Text gerade bearbeitet wird, und der Text im Feld. */
+  const editMs = useSignal<string | null>(null);
+  const editText = useSignal('');
+  const editBox = useSignal<HTMLInputElement>();
+
+  // Das Feld zum Umbenennen erscheint erst nach dem Klick: dann fokussieren und markieren.
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    if (!track(() => editMs.value)) return;
+    const el = editBox.value;
+    el?.focus();
+    // Nur markieren, solange noch nichts getippt wurde.
+    if (el && el.value === editText.value) el.select();
+  });
 
   // Die Auswahl erscheint unten in der Seitenleiste: dorthin scrollen und die Liste fokussieren.
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -514,6 +529,12 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const syncBusy = state.syncing.includes(id);
   const toRepo = writable && msInRepo.value;
   const adding = (state.writing ?? []).includes(id);
+  const saveName = $((msId: string) => {
+    // Escape hat schon abgebrochen; das Feld verschwindet danach und meldet noch blur.
+    if (editMs.value !== msId) return;
+    editMs.value = null;
+    if (editText.value.trim()) renameMilestone(state, id, msId, editText.value);
+  });
 
   return (
     <div class="city">
@@ -625,7 +646,35 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
                 }
                 onChange$={(_, el) => toggleMilestone(state, id, m.id, el.checked)}
               />
-              <span>{m.t}</span>
+              {editMs.value === m.id ? (
+                <input
+                  ref={editBox}
+                  class="inp ms-edit"
+                  value={editText.value}
+                  maxLength={MS_TEXT_MAX}
+                  aria-label={`„${m.t}“ umbenennen`}
+                  onInput$={(_, el) => (editText.value = el.value)}
+                  onKeyDown$={(e) => {
+                    if (e.key === 'Enter') void saveName(m.id);
+                    else if (e.key === 'Escape') editMs.value = null;
+                  }}
+                  onBlur$={() => saveName(m.id)}
+                />
+              ) : linked ? (
+                <span>{m.t}</span>
+              ) : (
+                <button
+                  class="ms-t"
+                  type="button"
+                  title="Zum Umbenennen klicken"
+                  onClick$={() => {
+                    editText.value = m.t;
+                    editMs.value = m.id;
+                  }}
+                >
+                  {m.t}
+                </button>
+              )}
               {meta.length > 0 && <small class="ms-meta">{meta.join(' · ')}</small>}
               {!linked && (
                 <button
