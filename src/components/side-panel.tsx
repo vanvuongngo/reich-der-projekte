@@ -3,6 +3,7 @@ import { $, component$, useSignal, useVisibleTask$ } from '@qwik.dev/core';
 import type { RealmState, RepoCheck } from '../lib/actions';
 import {
   addMilestone,
+  addNeed,
   addRepoMilestone,
   canWrite,
   checkRepo,
@@ -11,6 +12,7 @@ import {
   foundElsewhere,
   moveProject,
   removeMilestone,
+  removeNeed,
   selectCity,
   setManualProgress,
   setSeaTopic,
@@ -41,6 +43,7 @@ import type { Seaway } from '../lib/world';
 import { cityHref, nameKey, seaKeys, seaSummary, seawaysOf } from '../lib/world';
 import { ExternalLink } from './external-link';
 import { Portrait } from './portraits';
+import { isDone, needCandidates, neededBy, needsOf, waitingFor } from '../lib/roads';
 import { RepoToken } from './repo-token';
 
 const MOOD_VAR = {
@@ -500,6 +503,7 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
   const ago = daysAgo(p.last);
   const allDone = p.ms.length > 0 && p.ms.every((m) => m.done) && p.status !== 'fertig';
   const ways = seawaysOf(p, state.sea ?? []);
+  const waiting = waitingFor(p, state.projects);
   /** Mit Token: verknüpfte Meilensteine lassen sich hier im Repo ändern. */
   const writable = canWrite(state, p.repo);
   const syncBusy = state.syncing.includes(id);
@@ -526,6 +530,20 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
       <div class="pct">
         {P} %{L > 0 && L < 5 ? ` · nächste Stufe bei ${L * 20} %` : ''}
       </div>
+
+      {waiting.length > 0 && p.status !== 'fertig' && (
+        <p class="waits gap-top-sm">
+          Wartet auf{' '}
+          {waiting.map((w, i) => (
+            <span key={w.id}>
+              {i > 0 && ', '}
+              <button class="linkbtn" type="button" onClick$={() => selectCity(state, w.id)}>
+                {w.name}
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
 
       {ways.length > 0 && (
         <>
@@ -674,6 +692,8 @@ const CityPanel = component$<{ state: RealmState }>(({ state }) => {
           <span>Im Repo anlegen</span>
         </label>
       )}
+
+      <RoadSection state={state} p={p} />
 
       <RepoSection state={state} p={p} />
 
@@ -996,6 +1016,99 @@ function since(t: number, now = Date.now()) {
   const d = Math.round(h / 24);
   return `vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}`;
 }
+
+/** Straßen: was diese Stadt braucht, wer sie braucht, und eine neue Straße bauen. */
+const RoadSection = component$<{ state: RealmState; p: Project }>(({ state, p }) => {
+  const pick = useSignal('');
+  const id = p.id;
+  const needs = needsOf(p, state.projects);
+  const users = neededBy(p, state.projects);
+  const cand = needCandidates(p, state.projects);
+  if (!needs.length && !users.length && !cand.length) return null;
+
+  return (
+    <>
+      <span class="f">Straßen</span>
+      {needs.length > 0 && (
+        <div class="roads">
+          <span class="roads-h">Braucht</span>
+          {needs.map((n) => (
+            <span key={n.id} class={{ 'road-chip': true, 'done': isDone(n) }}>
+              <button
+                class="linkbtn"
+                type="button"
+                title={isDone(n) ? `${n.name} ist fertig` : `${n.name} ist noch nicht fertig`}
+                onClick$={() => selectCity(state, n.id)}
+              >
+                {n.name}
+              </button>
+              {isDone(n) && (
+                <span class="road-done" aria-label="fertig">
+                  ✓
+                </span>
+              )}
+              <button
+                class="x"
+                type="button"
+                aria-label={`Straße von ${n.name} abreißen`}
+                title="Straße abreißen"
+                onClick$={() => removeNeed(state, id, n.id)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {users.length > 0 && (
+        <div class="roads">
+          <span class="roads-h">Gebraucht von</span>
+          {users.map((u) => (
+            <span key={u.id} class="road-chip">
+              <button class="linkbtn" type="button" onClick$={() => selectCity(state, u.id)}>
+                {u.name}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {cand.length > 0 && (
+        <form
+          class="row nowrap gap-top-sm road-add"
+          preventdefault:submit
+          onSubmit$={() => {
+            if (!pick.value) return;
+            addNeed(state, id, pick.value);
+            pick.value = '';
+          }}
+        >
+          <select
+            class="inp"
+            aria-label="Diese Stadt braucht …"
+            value={pick.value}
+            onChange$={(_, el) => (pick.value = el.value)}
+          >
+            <option value="" selected={pick.value === ''}>
+              Braucht …
+            </option>
+            {cand.map((c) => (
+              <option key={c.id} value={c.id} selected={c.id === pick.value}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <button class="btn ghost sm" type="submit" disabled={!pick.value}>
+            Straße bauen
+          </button>
+        </form>
+      )}
+      <p class="hint">
+        Braucht dieses Projekt ein anderes, führt von dort eine Straße hierher. Gestrichelt, bis das
+        andere fertig ist.
+      </p>
+    </>
+  );
+});
 
 const RepoSection = component$<{ state: RealmState; p: Project }>(({ state, p }) => {
   const url = useSignal('');

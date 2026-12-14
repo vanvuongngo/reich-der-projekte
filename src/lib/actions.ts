@@ -42,6 +42,7 @@ import { SEA_MAX, loadRealm, newId, parseRealm, saveRealm } from './storage';
 import { fromRemote, mergeMilestones, repoFirst, unlinkMilestones } from './sync';
 import type { SeaCity } from './world';
 import { cityHref, seaCity } from './world';
+import { NEEDS_MAX, isDone, neededBy, wouldCycle } from './roads';
 
 export interface RealmState {
   loaded: boolean;
@@ -247,8 +248,14 @@ export function setStatus(s: RealmState, id: string, status: Status) {
   p.status = status;
   p.last = Date.now();
   touch(p, ['status'], p.last);
-  if (status === 'fertig') log(s, `${p.name} ist vollendet – ein Weltwunder!`, p);
-  else if (status === 'aktiv' && before === 'idee')
+  if (status === 'fertig') {
+    log(s, `${p.name} ist vollendet – ein Weltwunder!`, p);
+    const users = neededBy(p, s.projects);
+    if (users.length) {
+      const names = users.map((u) => u.name).join(', ');
+      log(s, `Straßen von ${p.name} nach ${names} sind gepflastert`, p);
+    }
+  } else if (status === 'aktiv' && before === 'idee')
     log(s, `${p.name} wurde aus dem Nebel gegründet`, p);
   else log(s, `${p.name}: ${STAT[before]} → ${STAT[status]}`, p);
   commit(s);
@@ -455,6 +462,8 @@ export function moveProject(s: RealmState, id: string, to: MoveTarget, fromName:
   copy.id = newId('p');
   copy.ms = copy.ms.map((m, i) => ({ ...m, id: newId('m') + i }));
   delete copy.example;
+  // Straßen gibt es nur innerhalb eines Reichs.
+  delete copy.needs;
   const pos = placeCity(
     copy.cat,
     dest.projects.filter((x) => x.q != null).map((x) => ({ q: x.q!, r: x.r! }))
@@ -484,6 +493,38 @@ export function moveProject(s: RealmState, id: string, to: MoveTarget, fromName:
  * Seeweg-Thema einer Stadt setzen: undefined = automatisch über den Namen, '' = keine Seewege,
  * sonst ein eigenes Thema.
  */
+/** Straße anlegen: `id` braucht `needId`. Kein Kreis, nicht sich selbst, nicht doppelt. */
+export function addNeed(s: RealmState, id: string, needId: string) {
+  const p = find(s, id);
+  const need = find(s, needId);
+  if (!p || !need || (p.needs ?? []).includes(needId)) return;
+  if (wouldCycle(s.projects, id, needId)) {
+    showToast(s, `${need.name} braucht schon ${p.name}. Ein Kreis geht nicht.`);
+    return;
+  }
+  if ((p.needs ?? []).length >= NEEDS_MAX) {
+    showToast(s, `Höchstens ${NEEDS_MAX} Straßen pro Stadt.`);
+    return;
+  }
+  p.needs = [...(p.needs ?? []), needId];
+  touch(p, ['needs']);
+  log(s, `Straße von ${need.name} nach ${p.name}: ${p.name} braucht ${need.name}`, p);
+  commit(s);
+  showToast(s, isDone(need) ? 'Straße gebaut' : `Straße im Bau, bis ${need.name} fertig ist`);
+}
+
+/** Straße abreißen: `id` braucht `needId` nicht mehr. Auch Verweise auf verschwundene Städte. */
+export function removeNeed(s: RealmState, id: string, needId: string) {
+  const p = find(s, id);
+  if (!p || !(p.needs ?? []).includes(needId)) return;
+  const rest = p.needs!.filter((x) => x !== needId);
+  p.needs = rest.length ? rest : undefined;
+  touch(p, ['needs']);
+  const need = find(s, needId);
+  if (need) log(s, `Straße von ${need.name} nach ${p.name} abgerissen`, p);
+  commit(s);
+}
+
 export function setSeaTopic(s: RealmState, id: string, topic: string | undefined) {
   const p = find(s, id);
   if (!p) return;

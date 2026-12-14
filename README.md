@@ -92,6 +92,24 @@ und Notizen bleiben im ursprünglichen Reich.
 Auf jeder Karte führt die kleine Inselkarte unten rechts dorthin. Das geöffnete Reich ist
 dort golden.
 
+## Straßen
+
+Braucht ein Projekt ein anderes, etwa „Podcast braucht Website“, führt eine **Straße** von der
+gebrauchten Stadt zu der, die sie braucht. In der Ansicht einer Stadt unter **Straßen** wählst du
+bei „Braucht …“ die andere Stadt und klickst **Straße bauen**. Die Straße folgt den Feldern der Karte,
+ein Pfeil in der Mitte zeigt die Richtung.
+
+- **Gestrichelt** heißt im Bau: Die gebrauchte Stadt ist noch nicht fertig. Die Stadt zeigt dann
+  oben „Wartet auf …“.
+- **Golden und durchgezogen** heißt gepflastert: Die gebrauchte Stadt ist fertig. Die Chronik
+  vermerkt das, sobald sie fertig wird.
+- Unter **Straßen** steht auch, welche Städte diese brauchen. Ein Klick auf einen Namen öffnet
+  die Stadt, **×** reißt die Straße ab.
+- Kreise gehen nicht: Braucht A schon B (auch über Umwege), bietet B die Stadt A nicht an.
+- Straßen gibt es nur innerhalb eines Reichs. Wer umsiedelt, lässt seine Straßen zurück; zwischen
+  Reichen verbinden die Seewege. Straßen gleichen wie die übrigen Felder mit anderen Geräten ab
+  (`needs` in `src/lib/roads.ts`).
+
 ## Offline
 
 Die gebaute Seite bringt einen Service Worker mit (`sw.js`, erzeugt von
@@ -404,6 +422,7 @@ src/
     repo.ts     Repo-Adressen erkennen, GitHub/Gitea lesen und (mit Token) schreiben
     tokens.ts   Tokens je Server, nur auf diesem Gerät (verschlüsselt bzw. Schlüsselbund)
     sync.ts     Meilensteine mit dem Repo abgleichen
+    roads.ts    Straßen: wer wen braucht, Kreise, Wege über die Felder
   components/   Qwik-Komponenten (eine Insel: reich.tsx; Abgleich: pairing.tsx, cloud.tsx, qr.tsx)
   integrations/ Build-Schritt: Service Worker für den Offline-Betrieb
   layouts/      Astro-Layout

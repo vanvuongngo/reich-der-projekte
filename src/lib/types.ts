@@ -35,7 +35,7 @@ export interface RepoLink {
 
 /** Felder einer Stadt, die beim Abgleich zwischen Geräten einzeln verglichen werden. */
 export type StampedField =
-  'name' | 'cat' | 'status' | 'note' | 'progress' | 'pos' | 'repo' | 'ms' | 'sea';
+  'name' | 'cat' | 'status' | 'note' | 'progress' | 'pos' | 'repo' | 'ms' | 'sea' | 'needs';
 
 export interface Project {
   id: string;
@@ -58,6 +58,11 @@ export interface Project {
    * Seewege. Sonst ein eigenes Thema, das statt des Namens verbindet (das Repo zählt weiter).
    */
   sea?: string;
+  /**
+   * Straßen: Kennungen der Städte in diesem Reich, die diese Stadt braucht („B braucht A“ steht
+   * bei B). Auf der Karte führt von jeder eine Straße hierher.
+   */
+  needs?: string[];
   /**
    * Wann welches Feld zuletzt geändert wurde. Beim Abgleich zwischen Geräten gewinnt pro Feld die
    * jüngere Änderung. `ms` steht für die Liste der Meilensteine (Reihenfolge, Hinzufügen).

@@ -21,6 +21,7 @@ import {
 } from '../lib/labels';
 import type { Project } from '../lib/types';
 import { owners, seawaysOf } from '../lib/world';
+import { hexLine, needsOf, roadsOf } from '../lib/roads';
 import type { View } from '../lib/viewport';
 import {
   DRAG_THRESHOLD,
@@ -257,6 +258,29 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
     });
   });
 
+  // Straßen zwischen sichtbaren Städten, entlang der Felder. Ein Pfeil in der Mitte zeigt, wer wen
+  // braucht (von der gebrauchten zur brauchenden Stadt).
+  const shown = new Set(cities.map((c) => c.id));
+  const roads = roadsOf(placed)
+    .filter((r) => shown.has(r.from.id) && shown.has(r.to.id))
+    .map((r) => {
+      const pts = hexLine({ q: r.from.q!, r: r.from.r! }, { q: r.to.q!, r: r.to.r! }).map((h) =>
+        toPixel(h.q, h.r)
+      );
+      const i = Math.max(0, Math.floor((pts.length - 1) / 2));
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[Math.min(i + 1, pts.length - 1)];
+      return {
+        key: `${r.from.id}>${r.to.id}`,
+        pts: points(pts),
+        built: r.built,
+        sel: state.sel === r.from.id || state.sel === r.to.id,
+        mx: (x1 + x2) / 2,
+        my: (y1 + y2) / 2,
+        ang: (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI,
+      };
+    });
+
   const fog = TERRAIN.filter(
     (h) => h.t !== 'sea' && !real.some((c) => hexDist(h, { q: c.q!, r: c.r! }) <= territory(c) + 2)
   );
@@ -355,6 +379,39 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
           <polygon key={hexKey(h.q, h.r)} points={h.pts} fill="#060d16" fill-opacity="0.62" />
         ))}
 
+        {roads.map((r) => (
+          <g key={r.key} class={{ road: true, built: r.built, sel: r.sel }} aria-hidden="true">
+            <polyline
+              points={r.pts}
+              fill="none"
+              stroke="#241c14"
+              stroke-opacity="0.85"
+              stroke-width={r.sel ? 7 : 6}
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <polyline
+              points={r.pts}
+              fill="none"
+              stroke={r.built ? 'var(--gold)' : '#b9a37a'}
+              stroke-opacity={r.sel ? 1 : 0.85}
+              stroke-width="2.2"
+              stroke-dasharray={r.built ? undefined : '5 4'}
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M-3.5 -4 L2.5 0 L-3.5 4"
+              transform={`translate(${r.mx} ${r.my}) rotate(${r.ang})`}
+              fill="none"
+              stroke={r.built ? 'var(--gold)' : '#d9c79f'}
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </g>
+        ))}
+
         {cities.map((c) => {
           const [x, y] = toPixel(c.q!, c.r!);
           const col = CATS[c.cat].c;
@@ -368,13 +425,15 @@ export const RealmMap = component$<{ state: RealmState }>(({ state }) => {
           const also = ways.length
             ? `, auch in ${[...new Set(ways.map((w) => w.realmName))].join(', ')}`
             : '';
+          const needs = needsOf(c, placed);
+          const needText = needs.length ? `, braucht ${needs.map((n) => n.name).join(', ')}` : '';
           return (
             <g
               key={c.id}
               class="city-g"
               tabindex={0}
               role="button"
-              aria-label={`${c.name}, ${LEVELS[L]}, ${P} Prozent${also}`}
+              aria-label={`${c.name}, ${LEVELS[L]}, ${P} Prozent${needText}${also}`}
               onClick$={() => {
                 if (!drag.moved) selectCity(state, c.id);
               }}

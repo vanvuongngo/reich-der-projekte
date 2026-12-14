@@ -1548,6 +1548,46 @@ dialog.pair {
   background: rgba(227, 176, 75, 0.14);
 }
 
+.roads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.roads-h {
+  color: var(--muted);
+}
+.road-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px 1px 9px;
+  border: 1px dashed #b9a37a;
+  border-radius: 999px;
+}
+.road-chip:not(:has(.x)) {
+  padding-right: 9px;
+}
+.road-chip.done {
+  border-style: solid;
+  border-color: var(--gold);
+}
+.road-chip .x {
+  font-size: 14px;
+}
+.road-done {
+  margin-left: 4px;
+  color: var(--gold);
+}
+.road-add .btn {
+  white-space: nowrap;
+}
+.waits {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
 .sea-total {
   margin: 6px 0 0;
   font-size: 12px;

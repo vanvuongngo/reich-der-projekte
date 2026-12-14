@@ -76,6 +76,13 @@ describe('Stadt umsiedeln', () => {
     expect(dest.chronicle[0].text).toBe('Website aus Privat übernommen');
   });
 
+  it('lässt Straßen zurück, die gibt es nur innerhalb eines Reichs', () => {
+    const arbeit = createRealm('Arbeit');
+    const p = project({ id: 'p1', name: 'B', needs: ['p0'] });
+    moveProject(state({ projects: [p] }), 'p1', { id: arbeit.id, name: 'Arbeit', href: '' }, 'X');
+    expect(loadRealm(arbeit.id)!.projects[0].needs).toBeUndefined();
+  });
+
   it('setzt die Stadt im Ziel auf einen freien Platz', () => {
     const arbeit = createRealm('Arbeit');
     const a = project({ id: 'a', name: 'A', cat: 'code', q: 0, r: 0 });

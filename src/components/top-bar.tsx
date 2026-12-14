@@ -135,5 +135,6 @@ export const Legend = () => (
     <span>· Rauch = 14 Tage ohne Fortschritt</span>
     <span>· ? = Idee im Nebel</span>
     <span>· Anker = Seeweg</span>
+    <span>· Straße = braucht (gestrichelt, bis fertig)</span>
   </div>
 );

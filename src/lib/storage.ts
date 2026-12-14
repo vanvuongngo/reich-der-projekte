@@ -15,6 +15,7 @@ import { HEXES, hexKey, placeCity } from './hex';
 import { parseRepoUrl } from './repo';
 import { MISSING_ID, NAME_MAX, currentRealm, scopedKey } from './realms';
 import { unlinkMilestones } from './sync';
+import { NEEDS_MAX } from './roads';
 
 /** Grundschlüssel; je Reich mit eigener Endung (scopedKey). */
 export const REALM_KEY = 'reich-der-projekte:v1';
@@ -155,6 +156,7 @@ function parseProject(
     example: p.example === true || undefined,
     repo,
     ...(typeof p.sea === 'string' && { sea: p.sea.trim().slice(0, SEA_MAX) }),
+    ...parseNeeds(p.needs, p.id),
     ...(stamps && { stamps }),
   };
 }
@@ -169,7 +171,17 @@ const STAMPED: StampedField[] = [
   'repo',
   'ms',
   'sea',
+  'needs',
 ];
+
+/** Straßen: Kennungen anderer Städte, ohne Doppelte und ohne sich selbst. */
+function parseNeeds(v: unknown, self: unknown): { needs?: string[] } {
+  if (!Array.isArray(v)) return {};
+  const ids = [
+    ...new Set(v.filter((x): x is string => typeof x === 'string' && !!x && x.length <= 80)),
+  ].filter((x) => x !== self);
+  return ids.length ? { needs: ids.slice(0, NEEDS_MAX) } : {};
+}
 
 /** Längstes Seeweg-Thema, wie ein Stadtname. */
 export const SEA_MAX = 60;
