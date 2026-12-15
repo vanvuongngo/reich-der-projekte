@@ -32,6 +32,16 @@ export const peerSupported = () =>
   typeof RTCPeerConnection !== 'undefined' &&
   typeof RTCPeerConnection.prototype.createDataChannel === 'function';
 
+/**
+ * Hinweis, wenn {@link peerSupported} nein sagt. In der Desktop-App liegt es nicht am Browser,
+ * sondern an der Web-Ansicht des Systems: Unter Linux bauen manche Distributionen WebKitGTK ohne
+ * WebRTC, dann hilft auch das Einschalten in src-tauri/src/lib.rs nicht.
+ */
+export const peerUnsupportedMessage = () =>
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+    ? 'Die Web-Ansicht dieses Systems (z. B. WebKitGTK unter Linux) kann keine direkten Verbindungen (WebRTC). Gleiche stattdessen über einen Abgleich-Dienst ab.'
+    : 'Dieser Browser kann keine direkten Verbindungen (WebRTC).';
+
 export class Peer {
   private pc: RTCPeerConnection;
   private channel: Promise<RTCDataChannel>;

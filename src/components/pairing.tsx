@@ -41,6 +41,8 @@ interface Ui {
   secure: boolean;
   /** Die eigene Adresse erreichen andere Geräte nicht (localhost, Desktop-App). */
   unreachable: boolean;
+  /** Warum hier kein direkter Abgleich geht (kein WebRTC); leer, wenn er geht. */
+  unsupported: string;
   /** Selbst angegebene Adresse für Links, solange die eigene nicht erreichbar ist. */
   linkUrl: string;
 }
@@ -121,6 +123,7 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
     copied: '',
     secure: true,
     unreachable: false,
+    unsupported: '',
     linkUrl: '',
   });
 
@@ -183,9 +186,9 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
   });
 
   const newPeer = $(async () => {
-    const { Peer, peerSupported } = await import('../lib/peer');
+    const { Peer, peerSupported, peerUnsupportedMessage } = await import('../lib/peer');
     if (!peerSupported()) {
-      throw new CodeError('Dieser Browser kann keine direkten Verbindungen (WebRTC).');
+      throw new CodeError(peerUnsupportedMessage());
     }
     peer.value?.close();
     const p = new Peer({ stun: !ui.local });
@@ -274,6 +277,9 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
     ui.secure = window.isSecureContext;
     ui.unreachable = !ownUrl();
     ui.linkUrl = localStorage.getItem(LINK_URL_KEY) ?? '';
+    // Ohne WebRTC gleich beim Öffnen sagen, nicht erst nach „Dieses Gerät beginnt“.
+    const { peerSupported, peerUnsupportedMessage } = await import('../lib/peer');
+    ui.unsupported = peerSupported() ? '' : peerUnsupportedMessage();
     if (!dialog.value?.open) dialog.value?.showModal();
     // Den Knopf fürs Live-Kamerabild gibt es nur mit Kamera und HTTPS.
     try {
@@ -534,13 +540,19 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
                   Kamera-App und öffne den Link, oder öffne die Seite über HTTPS.
                 </p>
               )}
+              {ui.unsupported && (
+                <p class="hint bad" role="alert">
+                  {ui.unsupported}
+                </p>
+              )}
               <div class="pair-choice">
-                <button class="btn" type="button" onClick$={startOffer}>
+                <button class="btn" type="button" disabled={!!ui.unsupported} onClick$={startOffer}>
                   Dieses Gerät beginnt
                 </button>
                 <button
                   class="btn ghost"
                   type="button"
+                  disabled={!!ui.unsupported}
                   onClick$={() => {
                     ui.step = 'join';
                     ui.input = '';
@@ -561,6 +573,7 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
                     type="url"
                     inputMode="url"
                     placeholder="z. B. http://192.168.x.y:8080/"
+                    disabled={!!ui.unsupported}
                     value={ui.linkUrl}
                     onChange$={(_, el) => {
                       const url = cleanUrl(el.value);
@@ -581,6 +594,7 @@ export const Pairing = component$<{ state: RealmState }>(({ state }) => {
                 <input
                   type="checkbox"
                   checked={ui.local}
+                  disabled={!!ui.unsupported}
                   onChange$={(_, el) => {
                     ui.local = el.checked;
                     localStorage.setItem(LOCAL_KEY, el.checked ? '1' : '0');

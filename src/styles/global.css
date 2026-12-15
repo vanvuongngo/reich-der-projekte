@@ -1229,6 +1229,12 @@ textarea.inp {
   cursor: not-allowed;
 }
 
+.inp:disabled,
+.check:has(input:disabled) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Profil eines Beraters: großes Porträt links, Text rechts; auf dem Handy untereinander. */
 dialog.profile {
   padding: 0;
