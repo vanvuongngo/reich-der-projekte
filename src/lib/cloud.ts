@@ -10,6 +10,7 @@
  * Geräten) werden per HKDF drei Dinge abgeleitet: die Kennung des Reichs auf dem Dienst, der
  * Zugangs-Token und der AES-GCM-Schlüssel. Der Dienst sieht nie den Schlüssel und nie den Inhalt.
  */
+import { certRejected, syncFetch } from './client-cert';
 import { MAX_CLOCK_SKEW, canonical, futureMessage, futureStamp, mergeRealm } from './merge';
 import { cleanUrl } from './pairing';
 import type { JoinTarget } from './realms';
@@ -398,16 +399,25 @@ interface Reply {
   };
 }
 
+const CERT_MESSAGE =
+  'Der Abgleich-Dienst verlangt ein gültiges Client-Zertifikat (mTLS). In der App lässt es sich ' +
+  'unter Abgleich-Dienst → „Client-Zertifikat“ importieren.';
+
 async function call(fetchFn: Fetch, url: string, init: RequestInit = {}): Promise<Reply> {
   let res: Response;
   try {
     res = await fetchFn(url, { ...init, cache: 'no-store' });
-  } catch {
+  } catch (e) {
+    if (certRejected(e)) throw new CloudError(CERT_MESSAGE);
     throw new CloudError('Der Abgleich-Dienst ist nicht erreichbar. Bist du online?');
   }
+  const text = await res.text().catch(() => '');
+  // nginx mit ssl_verify_client beantwortet fehlende oder abgelehnte Zertifikate mit 400 und einer
+  // HTML-Seite („No required SSL certificate was sent“, „The SSL certificate error“).
+  if (res.status === 400 && /SSL certificate/i.test(text)) throw new CloudError(CERT_MESSAGE);
   let body: Reply['body'] = {};
   try {
-    body = (await res.json()) as Reply['body'];
+    body = JSON.parse(text) as Reply['body'];
   } catch {
     body = {};
   }
@@ -456,7 +466,7 @@ function checkServerClock(serverNow: number | undefined, ours: number) {
 }
 
 /** Prüft, ob unter der Adresse ein Abgleich-Dienst antwortet. */
-export async function checkServer(server: string, fetchFn: Fetch = fetch) {
+export async function checkServer(server: string, fetchFn: Fetch = syncFetch) {
   const r = await call(fetchFn, `${server}v1/health`);
   if (r.status !== 200 || r.body.ok !== true) {
     throw new CloudError('Unter dieser Adresse antwortet kein Abgleich-Dienst.');
@@ -473,7 +483,7 @@ export async function peekRealm(
   opts: { fetchFn?: Fetch } = {}
 ): Promise<Realm | null> {
   const keys = await deriveKeys(cfg.key);
-  const got = await call(opts.fetchFn ?? fetch, `${cfg.server}v1/realm/${keys.id}`, {
+  const got = await call(opts.fetchFn ?? syncFetch, `${cfg.server}v1/realm/${keys.id}`, {
     headers: { Authorization: `Bearer ${keys.token}` },
   });
   if (got.status === 404) return null;
@@ -504,7 +514,7 @@ export async function syncOnce(
   local: Realm,
   opts: { fetchFn?: Fetch; now?: () => number; code?: string } = {}
 ): Promise<SyncResult> {
-  const fetchFn = opts.fetchFn ?? fetch;
+  const fetchFn = opts.fetchFn ?? syncFetch;
   const now = opts.now ?? Date.now;
   const keys = await deriveKeys(cfg.key);
   const url = `${cfg.server}v1/realm/${keys.id}`;

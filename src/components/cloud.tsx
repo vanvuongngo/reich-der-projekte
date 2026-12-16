@@ -2,6 +2,8 @@ import { $, component$, useSignal, useStore, useVisibleTask$ } from '@qwik.dev/c
 
 import type { RealmState } from '../lib/actions';
 import { cloudConnect, cloudDisconnect, cloudSync, syncAll } from '../lib/actions';
+import type { ClientCert } from '../lib/client-cert';
+import { clientCert, importClientCert, importMessage, removeClientCert } from '../lib/client-cert';
 import type { SyncConfig } from '../lib/cloud';
 import {
   INTERVAL_CHOICES,
@@ -24,10 +26,11 @@ import {
 import type { JoinTarget } from '../lib/realms';
 import { currentRealm, joinTargets, realmHref } from '../lib/realms';
 import { copyText } from '../lib/clipboard';
+import { inTauri } from '../lib/platform';
 import { appUrl } from './pairing';
 import { QrCode, QrScanner } from './qr';
 
-type Step = 'off' | 'new' | 'join' | 'confirm' | 'on' | 'share' | 'leave';
+type Step = 'off' | 'new' | 'join' | 'confirm' | 'on' | 'share' | 'leave' | 'cert';
 
 interface Ui {
   step: Step;
@@ -51,6 +54,14 @@ interface Ui {
   link: string;
   copied: boolean;
   crypto: boolean;
+  /** In der App (Desktop oder Handy): Client-Zertifikat für mTLS lässt sich importieren. */
+  app: boolean;
+  cert: ClientCert | null;
+  /** Formular zum Import: Adresse und Passwort (die Datei liest der Import aus dem Feld). */
+  certServer: string;
+  certPassword: string;
+  certForm: boolean;
+  certNote: string;
 }
 
 interface Peek {
@@ -114,6 +125,12 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     link: '',
     copied: false,
     crypto: true,
+    app: false,
+    cert: null,
+    certServer: '',
+    certPassword: '',
+    certForm: false,
+    certNote: '',
   });
 
   const home = $(() => {
@@ -128,6 +145,8 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
   const openDialog = $(async () => {
     ui.crypto = cryptoAvailable();
     ui.interval = loadSyncInterval();
+    ui.app = inTauri();
+    if (ui.app) ui.cert = await clientCert();
     await home();
     if (!dialog.value?.open) dialog.value?.showModal();
     try {
@@ -236,6 +255,59 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     ui.link = url ? syncLink(cfg, url) : syncCode(cfg);
     ui.copied = false;
     ui.step = 'share';
+  });
+
+  const openCert = $(() => {
+    ui.certServer = ui.cert?.origin ?? loadSyncConfig()?.server ?? cleanServer(ui.server) ?? '';
+    ui.certPassword = '';
+    ui.certForm = !ui.cert;
+    ui.certNote = '';
+    ui.message = '';
+    ui.step = 'cert';
+  });
+
+  /** .p12/.pfx aus dem Dateifeld lesen und in Rust übernehmen; die Datei bleibt nicht liegen. */
+  const importCert = $(async () => {
+    const file = (document.getElementById('cert-file') as HTMLInputElement | null)?.files?.[0];
+    const server = cleanServer(ui.certServer);
+    if (!server) {
+      ui.message = 'Das ist keine gültige Adresse.';
+      return;
+    }
+    if (!file) {
+      ui.message = 'Bitte die Datei mit dem Zertifikat wählen (.p12 oder .pfx).';
+      return;
+    }
+    ui.busy = true;
+    ui.message = '';
+    try {
+      ui.cert = await importClientCert(
+        server,
+        new Uint8Array(await file.arrayBuffer()),
+        ui.certPassword
+      );
+      ui.certForm = false;
+      ui.certNote = 'Zertifikat gespeichert.';
+    } catch (e) {
+      ui.message = importMessage(e);
+    } finally {
+      ui.certPassword = '';
+      ui.busy = false;
+    }
+  });
+
+  const dropCert = $(async () => {
+    ui.busy = true;
+    try {
+      await removeClientCert();
+      ui.cert = null;
+      ui.certForm = true;
+      ui.certNote = 'Zertifikat entfernt.';
+    } catch (e) {
+      ui.message = importMessage(e);
+    } finally {
+      ui.busy = false;
+    }
   });
 
   const copy = $(async () => {
@@ -648,6 +720,101 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
             </>
           )}
 
+          {ui.step === 'cert' && (
+            <>
+              <p class="muted">
+                Steht der Abgleich-Dienst hinter einem Proxy mit Client-Zertifikat (mTLS), braucht
+                die App das Zertifikat als .p12- oder .pfx-Datei mit Passwort. Du bekommst es vom
+                Betreiber. Es liegt danach verschlüsselt im Schlüsselspeicher des Geräts und geht
+                nur an die Adresse des Dienstes; die Datei selbst behält die App nicht.
+              </p>
+              {ui.cert && (
+                <p>
+                  Gespeichert: <b>{ui.cert.subject || 'Zertifikat'}</b>
+                  {ui.cert.issuer && <> (ausgestellt von {ui.cert.issuer})</>} für{' '}
+                  <b>{host(ui.cert.origin)}</b>.
+                </p>
+              )}
+              {ui.certNote && (
+                <p class="hint" role="status">
+                  {ui.certNote}
+                </p>
+              )}
+              {ui.certForm ? (
+                <>
+                  <label class="f gap-top" for="cert-server">
+                    Adresse des Dienstes
+                  </label>
+                  <input
+                    id="cert-server"
+                    class="inp"
+                    type="url"
+                    inputMode="url"
+                    placeholder="z. B. https://sync.example.org/"
+                    value={ui.certServer}
+                    onInput$={(_, el) => {
+                      ui.certServer = el.value;
+                      ui.message = '';
+                    }}
+                  />
+                  <label class="f gap-top" for="cert-file">
+                    Datei (.p12 oder .pfx)
+                  </label>
+                  <input
+                    id="cert-file"
+                    class="inp"
+                    type="file"
+                    accept=".p12,.pfx,application/x-pkcs12"
+                    onChange$={() => {
+                      ui.message = '';
+                    }}
+                  />
+                  <label class="f gap-top" for="cert-password">
+                    Passwort der Datei
+                  </label>
+                  <input
+                    id="cert-password"
+                    class="inp"
+                    type="password"
+                    autoComplete="off"
+                    value={ui.certPassword}
+                    onInput$={(_, el) => {
+                      ui.certPassword = el.value;
+                      ui.message = '';
+                    }}
+                  />
+                  <span class="row gap-top">
+                    <button class="btn sm" type="button" disabled={ui.busy} onClick$={importCert}>
+                      {ui.busy ? 'Lese Datei …' : 'Importieren'}
+                    </button>
+                  </span>
+                </>
+              ) : (
+                <span class="row gap-top">
+                  <button
+                    class="btn ghost sm"
+                    type="button"
+                    disabled={ui.busy}
+                    onClick$={() => {
+                      ui.certForm = true;
+                      ui.certNote = '';
+                    }}
+                  >
+                    Ersetzen …
+                  </button>
+                  <button
+                    class="btn danger sm"
+                    type="button"
+                    disabled={ui.busy}
+                    onClick$={dropCert}
+                  >
+                    Entfernen
+                  </button>
+                </span>
+              )}
+            </>
+          )}
+
           {ui.message && (
             <p class="hint bad gap-top" role="status">
               {ui.message}
@@ -655,9 +822,14 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
           )}
 
           <div class="row gap-top">
-            {['new', 'join', 'confirm', 'share', 'leave'].includes(ui.step) && (
+            {['new', 'join', 'confirm', 'share', 'leave', 'cert'].includes(ui.step) && (
               <button class="btn ghost sm" type="button" disabled={ui.busy} onClick$={home}>
                 Zurück
+              </button>
+            )}
+            {ui.app && ['off', 'new', 'join', 'on'].includes(ui.step) && (
+              <button class="btn ghost sm" type="button" disabled={ui.busy} onClick$={openCert}>
+                Client-Zertifikat
               </button>
             )}
             <button

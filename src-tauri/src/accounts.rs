@@ -1,7 +1,7 @@
-//! Kontonamen im Schlüsselbund (`lib.rs`).
+//! Kontonamen im sicheren Speicher (`secret.rs`).
 //!
 //! Die Seite gibt nur Server oder Reich an; das Konto bildet Rust. So kann sie keine anderen
-//! Einträge lesen: Über die Token-Befehle kommt sie nicht an Sync-Schlüssel und umgekehrt.
+//! Einträge lesen (etwa `client-certificate` mit dem privaten Schlüssel).
 
 /// Konto für den Token eines Servers: die Adresse selbst, wie bisher (bestehende Einträge
 /// bleiben gültig), aber nur `https://…` oder `http://…`.
@@ -47,7 +47,7 @@ mod tests {
   fn token_accounts_are_addresses() {
     assert_eq!(token_account("https://github.com").unwrap(), "https://github.com");
     assert!(token_account("http://gitea.lan:3000").is_ok());
-    assert!(token_account("keine-adresse").is_err());
+    assert!(token_account("client-certificate").is_err());
     assert!(token_account("sync-key:").is_err());
     assert!(token_account("https://a\nb").is_err());
   }
@@ -56,7 +56,7 @@ mod tests {
   fn sync_key_accounts() {
     assert_eq!(sync_key_account("").unwrap(), "sync-key:");
     assert_eq!(sync_key_account("rm4x1abcd").unwrap(), "sync-key:rm4x1abcd");
-    assert!(sync_key_account("../anderes-konto").is_err());
+    assert!(sync_key_account("../client-certificate").is_err());
     assert!(sync_key_account("a:b").is_err());
   }
 

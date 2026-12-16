@@ -23,6 +23,16 @@ tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 # Links (Repo, Meilensteine, Token-Seiten) im Browser des Systems öffnen statt in der App.
 tauri-plugin-opener = "2"
+# sync_fetch: Abrufe zum Abgleich-Dienst mit Client-Zertifikat (mTLS), in Rust statt im WebView.
+# rustls mit ring (kein OpenSSL, kein aws-lc), Wurzelzertifikate von Mozilla (webpki-roots), damit
+# es auf allen Plattformen gleich und ohne Plattform-Prüfer läuft.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
+# .p12/.pfx lesen (reines Rust, auch ältere Dateien mit RC2/3DES).
+p12-keystore = "0.4"
+base64 = "0.23"
+url = "2"
 
 # Nur Desktop (Linux, macOS, Windows). Auf dem Handy gibt es kein Selbst-Update (Verteilung über
 # Store bzw. APK) und keinen Schlüsselbund des Systems.
@@ -36,3 +46,9 @@ keyring = "4"
 # Linux: WebKitGTK schaltet WebRTC und Kamera nicht von selbst ein (für den Abgleich zwischen Geräten).
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3.1", features = ["v2_38"] }
+
+[dev-dependencies]
+# Tests für sync_fetch gegen einen kleinen HTTPS-Server mit Client-Zertifikat.
+rcgen = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
