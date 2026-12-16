@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop: Fenster, Selbst-Update mit Neustart, Links im Browser",
+  "description": "Desktop: Fenster, Selbst-Update mit Neustart",
   "platforms": ["linux", "macOS", "windows"],
   "windows": ["main"],
   "permissions": [
@@ -9,8 +9,6 @@
     "core:window:allow-close",
     "core:window:allow-set-fullscreen",
     "updater:default",
-    "process:allow-restart",
-    "opener:allow-open-url",
-    "opener:allow-default-urls"
+    "process:allow-restart"
   ]
 }

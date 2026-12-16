@@ -38,6 +38,7 @@ import {
 import { futureMessage, futureStamp } from '../lib/merge';
 import { shouldStartTour } from '../lib/tour';
 import { Cloud } from './cloud';
+import { LINK_FAILED } from './external-link';
 import { Pairing } from './pairing';
 import { RealmMap } from './realm-map';
 import { WorldTeaser } from './world-teaser';
@@ -178,6 +179,10 @@ export const Reich = component$(() => {
       else if (e.key?.startsWith(REALM_KEY) || e.key === null) readSea();
     });
     window.addEventListener('online', again);
+    // Desktop-App: Ein Link ließ sich nicht im Browser öffnen.
+    window.addEventListener(LINK_FAILED, (e) =>
+      showToast(state, (e as CustomEvent<string>).detail)
+    );
     // Neuer Name: Knopf, Tab-Titel und Adresse nachziehen. Hier umbenannt: speichern (andere
     // Tabs sehen es) und abgleichen (andere Geräte).
     window.addEventListener(REALM_RENAMED, (e) => {

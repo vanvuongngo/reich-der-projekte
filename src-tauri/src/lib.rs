@@ -1,5 +1,6 @@
 mod accounts;
 mod client_cert;
+mod open_link;
 mod secret;
 mod sync_fetch;
 
@@ -23,6 +24,7 @@ pub fn run() {
       client_cert::client_cert_import,
       client_cert::client_cert_info,
       client_cert::client_cert_remove,
+      open_link::open_link,
     ])
     .setup(|app| {
       // Der Updater braucht `plugins.updater` (Schlüssel und Adresse) in der Konfiguration.

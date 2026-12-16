@@ -60,7 +60,7 @@ describe('parseRealm', () => {
           repo: {
             kind: 'gitea',
             origin: 'http://gitea.lan:3000',
-            owner: 'vvng',
+            owner: 'besitzer',
             name: 'app',
             syncedAt: 5,
             archived: 'ja',
@@ -82,7 +82,7 @@ describe('parseRealm', () => {
     expect(a.repo).toEqual({
       kind: 'gitea',
       origin: 'http://gitea.lan:3000',
-      owner: 'vvng',
+      owner: 'besitzer',
       name: 'app',
       syncedAt: 5,
     });

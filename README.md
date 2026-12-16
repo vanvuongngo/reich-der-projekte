@@ -7,8 +7,8 @@ Meilensteinen (Lager → Dorf → Stadt → Großstadt → Metropole → Weltwun
 Nebel, und vernachlässigte Projekte rauchen. Fünf Berater im Ratssaal kommentieren Fokus,
 Momentum, den nächsten Meilenstein, die Wochenbilanz und deine Ideen.
 
-Gebaut mit [Astro](https://astro.build) 7.4.13 und [Qwik](https://qwik.dev) 2
-(`@qwik.dev/astro` 1.2.0, `@qwik.dev/core` 2.0.0-rc.5).
+Gebaut mit [Astro](https://astro.build) 7 und [Qwik](https://qwik.dev) 2
+(`@qwik.dev/astro`, `@qwik.dev/core`).
 
 ## Loslegen
 
@@ -482,10 +482,11 @@ docker run --rm -p 8080:8080 reich-der-projekte
 ```
 
 Bei jedem Push auf `main` prüft die CI den Code. Ist der Check grün, baut sie das Image und schiebt
-es als `gitea.lan:3000/vvng/reich-der-projekte:latest` (und mit dem Commit-Hash als Tag) in die
-Gitea-Registry. Auf dem Server:
+es als `gitea.lan:3000/<USER>/reich-der-projekte:latest` (und mit dem Commit-Hash als Tag) in die
+Gitea-Registry. Auf dem Server einmal den Besitzer eintragen, dann starten:
 
 ```bash
+cp deploy/.env.example deploy/.env   # REGISTRY_OWNER=<USER> setzen
 docker compose -f deploy/compose.yaml pull
 docker compose -f deploy/compose.yaml up -d
 ```

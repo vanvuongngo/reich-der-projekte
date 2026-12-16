@@ -27,10 +27,10 @@ describe('parseRepoUrl', () => {
   });
 
   it('nimmt jeden anderen Server als Gitea, samt Port und Schema', () => {
-    expect(parseRepoUrl('http://gitea.lan:3000/vvng/reich-der-projekte.git')).toEqual({
+    expect(parseRepoUrl('http://gitea.lan:3000/besitzer/reich-der-projekte.git')).toEqual({
       kind: 'gitea',
       origin: 'http://gitea.lan:3000',
-      owner: 'vvng',
+      owner: 'besitzer',
       name: 'reich-der-projekte',
     });
     expect(parseRepoUrl('codeberg.org/forgejo/forgejo')?.origin).toBe('https://codeberg.org');
@@ -55,11 +55,11 @@ describe('parseRepoUrl', () => {
 
   it('führt zu den Meilensteinen im Repo', () => {
     const gh = parseRepoUrl('octo/x')!;
-    const gitea = parseRepoUrl('http://gitea.lan:3000/vvng/app')!;
+    const gitea = parseRepoUrl('http://gitea.lan:3000/besitzer/app')!;
     expect(milestonesWebUrl(gh)).toBe('https://github.com/octo/x/milestones');
     expect(milestoneWebUrl(gh, 3)).toBe('https://github.com/octo/x/milestone/3');
-    expect(milestonesWebUrl(gitea)).toBe('http://gitea.lan:3000/vvng/app/milestones');
-    expect(milestoneWebUrl(gitea, 12)).toBe('http://gitea.lan:3000/vvng/app/milestone/12');
+    expect(milestonesWebUrl(gitea)).toBe('http://gitea.lan:3000/besitzer/app/milestones');
+    expect(milestoneWebUrl(gitea, 12)).toBe('http://gitea.lan:3000/besitzer/app/milestone/12');
   });
 });
 
@@ -116,10 +116,10 @@ describe('fetchRepo', () => {
   });
 
   it('liest Gitea über /api/v1 und blättert durch volle Seiten', async () => {
-    const r0 = parseRepoUrl('http://gitea.lan:3000/vvng/app')!;
+    const r0 = parseRepoUrl('http://gitea.lan:3000/besitzer/app')!;
     const page = (from: number, n: number) =>
       Array.from({ length: n }, (_, i) => ({ id: from + i, title: `M${from + i}`, state: 'open' }));
-    const base = 'http://gitea.lan:3000/api/v1/repos/vvng/app';
+    const base = 'http://gitea.lan:3000/api/v1/repos/besitzer/app';
     const f = fakeFetch({
       [`${base}/milestones?state=all&limit=50&page=1`]: () => json(page(1, 50)),
       [`${base}/milestones?state=all&limit=50&page=2`]: () => json(page(51, 3)),
@@ -157,14 +157,14 @@ describe('fetchRepo', () => {
 
 describe('mit Token', () => {
   const gh = parseRepoUrl('octo/x')!;
-  const gitea = parseRepoUrl('http://gitea.lan:3000/vvng/app')!;
+  const gitea = parseRepoUrl('http://gitea.lan:3000/besitzer/app')!;
 
   it('schickt den Token als Bearer (GitHub) bzw. token (Gitea) mit', async () => {
     const f = fakeFetch({
       'https://api.github.com/repos/octo/x/milestones': () => json([]),
       'https://api.github.com/repos/octo/x': () => json({}),
-      'http://gitea.lan:3000/api/v1/repos/vvng/app/milestones': () => json([]),
-      'http://gitea.lan:3000/api/v1/repos/vvng/app': () => json({}),
+      'http://gitea.lan:3000/api/v1/repos/besitzer/app/milestones': () => json([]),
+      'http://gitea.lan:3000/api/v1/repos/besitzer/app': () => json({}),
     });
     await fetchRepo(gh, f, 'ghp_1');
     await fetchRepo(gitea, f, 'tea_1');
@@ -198,7 +198,7 @@ describe('mit Token', () => {
 
   it('legt einen Meilenstein per POST an (Gitea: Kennung aus id)', async () => {
     const f = fakeFetch({
-      'http://gitea.lan:3000/api/v1/repos/vvng/app/milestones': () =>
+      'http://gitea.lan:3000/api/v1/repos/besitzer/app/milestones': () =>
         json({ id: 12, title: 'Neu', state: 'open', open_issues: 0 }),
     });
     const m = await createRemoteMilestone(gitea, 'Neu', 'tea_1', f);
@@ -212,10 +212,10 @@ describe('mit Token', () => {
   it('prüft den Token über /user', async () => {
     const f = fakeFetch({
       'https://api.github.com/user': () => json({ login: 'octocat' }),
-      'http://gitea.lan:3000/api/v1/user': () => json({ login: 'vvng' }),
+      'http://gitea.lan:3000/api/v1/user': () => json({ login: 'besitzer' }),
     });
     expect(await tokenOwner(gh, 'ghp_1', f)).toBe('octocat');
-    expect(await tokenOwner(gitea, 'tea_1', f)).toBe('vvng');
+    expect(await tokenOwner(gitea, 'tea_1', f)).toBe('besitzer');
   });
 
   it('erklärt ungültige Tokens und fehlende Rechte', async () => {
