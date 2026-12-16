@@ -2,12 +2,11 @@ import type { NoSerialize } from '@qwik.dev/core';
 import { $, component$, noSerialize, useSignal, useVisibleTask$ } from '@qwik.dev/core';
 import type { Window } from '@tauri-apps/api/window';
 
-/** Läuft die Seite in der Tauri-Desktop-App? Im Browser gibt es dieses Objekt nicht. */
-const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+import { inDesktopApp } from '../lib/platform';
 
 /**
  * Fenster-Knöpfe für die Desktop-App: Vollbild ⇄ Fenster und Schließen.
- * Im Browser wird nichts angezeigt. Esc verlässt den Vollbildmodus.
+ * Im Browser und auf dem Handy wird nichts angezeigt. Esc verlässt den Vollbildmodus.
  */
 export const WindowControls = component$(() => {
   const desktop = useSignal(false);
@@ -27,7 +26,7 @@ export const WindowControls = component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task -- Tauri gibt es nur im Client
   useVisibleTask$(
     async ({ cleanup }) => {
-      if (!inTauri()) return;
+      if (!inDesktopApp()) return;
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
       const w = getCurrentWindow();
       win.value = noSerialize(w);

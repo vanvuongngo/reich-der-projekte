@@ -13,7 +13,7 @@
 import { MAX_CLOCK_SKEW, canonical, futureMessage, futureStamp, mergeRealm } from './merge';
 import { cleanUrl } from './pairing';
 import type { JoinTarget } from './realms';
-import { createRealm, scopedKey } from './realms';
+import { createRealm, currentRealm, scopedKey } from './realms';
 import { parseRealm } from './storage';
 import type { Realm } from './types';
 
@@ -97,26 +97,138 @@ export function parseSyncCode(text: string): SyncConfig | null {
   return { key, server };
 }
 
-export function loadSyncConfig(): SyncConfig | null {
+// --- Gespeicherte Verbindung -----------------------------------------------------------------
+//
+// Je Reich im localStorage: die Adresse des Dienstes und der Sync-Schlüssel. In der App liegt der
+// Schlüssel stattdessen im Schlüsselbund des Systems (Rust-Befehle `sync_key_*`); im
+// localStorage steht dann nur `{ server, secure }`.
+// Beim Start lädt `loadSyncKey` ihn in den Arbeitsspeicher, danach liest `loadSyncConfig`
+// synchron wie bisher. Ohne Schlüsselbund (Browser, Linux ohne Secret Service)
+// bleibt alles im localStorage; ein solcher Eintrag gilt weiter, auch in der App.
+
+interface StoredConfig {
+  server?: string;
+  key?: string;
+  /** Der Schlüssel liegt im sicheren Speicher. */
+  secure?: boolean;
+}
+
+/** Sicherer Speicher für Sync-Schlüssel, je Reich (interne Kennung). */
+export interface KeyStore {
+  get(realm: string): Promise<string | null>;
+  set(realm: string, key: string): Promise<void>;
+  delete(realm: string): Promise<void>;
+}
+
+const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+async function invoke<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+
+const tauriStore: KeyStore = {
+  get: (realm) => invoke<string | null>('sync_key_get', { realm }),
+  set: (realm, key) => invoke('sync_key_set', { realm, key }),
+  delete: (realm) => invoke('sync_key_delete', { realm }),
+};
+
+let storeOverride: KeyStore | null | undefined;
+const keyStore = (): KeyStore | null =>
+  storeOverride !== undefined ? storeOverride : inTauri() ? tauriStore : null;
+
+/** Nur für Tests: anderen Speicher nehmen (`null`: keinen); `undefined` stellt zurück. */
+export function setKeyStore(store: KeyStore | null | undefined) {
+  storeOverride = store;
+  keys.clear();
+}
+
+/** Schlüssel aus dem sicheren Speicher, je Reich. */
+const keys = new Map<string, string>();
+/** Laufende Zugriffe auf den sicheren Speicher, je Reich nacheinander. */
+const queues = new Map<string, Promise<void>>();
+
+function queue(realm: string, job: () => Promise<void>): Promise<void> {
+  const next = (queues.get(realm) ?? Promise.resolve()).then(job).catch(() => {
+    // Sicherer Speicher nicht erreichbar: Es bleibt beim localStorage.
+  });
+  queues.set(realm, next);
+  return next;
+}
+
+function readStored(realm: string): StoredConfig | null {
   try {
-    const raw = JSON.parse(
-      localStorage.getItem(scopedKey(CONFIG_KEY)) ?? 'null'
-    ) as Partial<SyncConfig>;
-    const server = cleanServer(raw?.server ?? '');
-    return server && KEY_RE.test(raw?.key ?? '') ? { server, key: raw!.key! } : null;
+    const raw: unknown = JSON.parse(localStorage.getItem(scopedKey(CONFIG_KEY, realm)) ?? 'null');
+    return raw && typeof raw === 'object' ? (raw as StoredConfig) : null;
   } catch {
     return null;
   }
 }
 
-/** `id`: für ein anderes Reich als das geöffnete (beim Verbinden in ein anderes Reich). */
-export function saveSyncConfig(cfg: SyncConfig | null, id?: string) {
+function writeStored(realm: string, value: StoredConfig | null) {
   try {
-    if (cfg) localStorage.setItem(scopedKey(CONFIG_KEY, id), JSON.stringify(cfg));
-    else localStorage.removeItem(scopedKey(CONFIG_KEY, id));
+    const k = scopedKey(CONFIG_KEY, realm);
+    if (value) localStorage.setItem(k, JSON.stringify(value));
+    else localStorage.removeItem(k);
   } catch {
     // ohne localStorage nur für diese Sitzung
   }
+}
+
+/** Legt den Schlüssel in den sicheren Speicher und nimmt ihn aus dem localStorage. */
+function moveToStore(store: KeyStore, realm: string, cfg: SyncConfig): Promise<void> {
+  return queue(realm, async () => {
+    await store.set(realm, cfg.key);
+    // Inzwischen getrennt oder anders verbunden: nichts überschreiben.
+    const now = readStored(realm);
+    if (now?.key !== cfg.key || now.server !== cfg.server) return;
+    keys.set(realm, cfg.key);
+    writeStored(realm, { server: cfg.server, secure: true });
+  });
+}
+
+/** Holt beim Start den Schlüssel des geöffneten Reichs aus dem sicheren Speicher. */
+export async function loadSyncKey(): Promise<void> {
+  const store = keyStore();
+  const realm = currentRealm().id;
+  const raw = readStored(realm);
+  if (!store || !raw?.secure) return;
+  try {
+    const key = await store.get(realm);
+    if (key) keys.set(realm, key);
+    // Nicht mehr da (etwa von Hand aus dem Schlüsselbund gelöscht): neu verbinden.
+    else writeStored(realm, null);
+  } catch {
+    // Speicher gerade nicht erreichbar: bis zum nächsten Start getrennt, die Adresse bleibt.
+  }
+}
+
+export function loadSyncConfig(): SyncConfig | null {
+  const realm = currentRealm().id;
+  const raw = readStored(realm);
+  if (!raw) return null;
+  const server = cleanServer(raw.server ?? '');
+  const key = raw.secure ? keys.get(realm) : raw.key;
+  return server && KEY_RE.test(key ?? '') ? { server, key: key! } : null;
+}
+
+/**
+ * Speichert die Verbindung, `null` trennt. `id`: für ein anderes Reich als das geöffnete (beim
+ * Verbinden in ein anderes Reich). Gilt sofort; der Umzug in den sicheren Speicher folgt, das
+ * Versprechen ist erfüllt, wenn er durch ist.
+ */
+export function saveSyncConfig(cfg: SyncConfig | null, id?: string): Promise<void> {
+  const realm = id ?? currentRealm().id;
+  const store = keyStore();
+  if (!cfg) {
+    keys.delete(realm);
+    writeStored(realm, null);
+    return store ? queue(realm, () => store.delete(realm)) : Promise.resolve();
+  }
+  // Erst im localStorage, damit nichts verloren geht, wenn die App vorher beendet wird.
+  keys.delete(realm);
+  writeStored(realm, { server: cfg.server, key: cfg.key });
+  return store ? moveToStore(store, realm, cfg) : Promise.resolve();
 }
 
 /** Wie oft eine sichtbare App beim Dienst nachsieht, in Minuten; 0 = nie. Gilt fürs Gerät. */
@@ -157,10 +269,14 @@ export function saveSyncInterval(minutes: number) {
  * Verbindet ein anderes Reich dieses Geräts, oder ein neues, mit dem Dienst. Geöffnet wird es
  * danach über seine Adresse und gleicht beim Start ab. Liefert seinen Kurznamen.
  */
-export function joinElsewhere(cfg: SyncConfig, target: Exclude<JoinTarget, { kind: 'hier' }>) {
+export async function joinElsewhere(
+  cfg: SyncConfig,
+  target: Exclude<JoinTarget, { kind: 'hier' }>
+): Promise<string> {
   // Der Name ist nur übernommen: Beim Abgleich gilt der vom anderen Gerät mit seiner Zeit.
   const r = target.kind === 'neu' ? createRealm(target.name, undefined, false) : target.realm;
-  saveSyncConfig(cfg, r.id);
+  // Abwarten: Gleich danach wird die Seite neu geladen.
+  await saveSyncConfig(cfg, r.id);
   return r.slug;
 }
 

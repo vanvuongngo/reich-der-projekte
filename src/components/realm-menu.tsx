@@ -1,7 +1,7 @@
 import type { QRL } from '@qwik.dev/core';
 import { $, component$, useSignal, useStore } from '@qwik.dev/core';
 
-import { CONFIG_KEY } from '../lib/cloud';
+import { CONFIG_KEY, saveSyncConfig } from '../lib/cloud';
 import type { RealmInfo } from '../lib/realms';
 import {
   NAME_MAX,
@@ -147,7 +147,10 @@ export const RealmMenu = component$<{ here: Here }>(({ here }) => {
                         class="btn danger sm"
                         type="button"
                         onClick$={async () => {
+                          const cloud = hasCloud(r.id);
                           if (!deleteRealm(r.id, [REALM_KEY, CONFIG_KEY])) return;
+                          // In der App auch den Sync-Schlüssel aus dem sicheren Speicher.
+                          if (cloud) await saveSyncConfig(null, r.id);
                           if (r.id === ui.cur) {
                             location.href = realmHref(listRealms()[0].slug);
                             return;

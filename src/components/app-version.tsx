@@ -2,8 +2,7 @@ import type { NoSerialize } from '@qwik.dev/core';
 import { $, component$, noSerialize, useSignal, useVisibleTask$ } from '@qwik.dev/core';
 import type { Update } from '@tauri-apps/plugin-updater';
 
-/** Läuft die Seite in der Tauri-Desktop-App? Im Browser gibt es dieses Objekt nicht. */
-const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+import { inMobileApp, inTauri } from '../lib/platform';
 
 type Status = 'idle' | 'checking' | 'current' | 'available' | 'loading' | 'error' | 'off';
 
@@ -11,7 +10,8 @@ type Status = 'idle' | 'checking' | 'current' | 'available' | 'loading' | 'error
  * Versionsnummer der Desktop-App und, wenn das neueste GitHub-Release eine neuere Version hat,
  * ein Knopf zum Aktualisieren. Sucht einmal beim Start; ein Klick auf die Version sucht erneut.
  * Ohne Update-Schlüssel beim Bauen (lokale Builds) gibt es den Updater nicht, dann nur die Version.
- * Im Browser wird nichts angezeigt.
+ * Im Browser und auf dem Handy wird nichts angezeigt: Dort gibt es keinen Updater (Updates kommen
+ * über Store bzw. APK), und auf dem schmalen Bildschirm kostete die Version eine ganze Zeile.
  */
 export const AppVersion = component$(() => {
   const version = useSignal('');
@@ -67,7 +67,7 @@ export const AppVersion = component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task -- Tauri gibt es nur im Client
   useVisibleTask$(
     async () => {
-      if (!inTauri()) return;
+      if (!inTauri() || inMobileApp()) return;
       const { getVersion } = await import('@tauri-apps/api/app');
       version.value = await getVersion();
       await check(true);

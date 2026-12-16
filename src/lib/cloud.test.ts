@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RealmState } from './actions';
 import { cloudConnect, cloudDisconnect, cloudIdle, cloudSync } from './actions';
+import type { KeyStore } from './cloud';
 import {
+  CONFIG_KEY,
   CloudError,
   INTERVAL_CHOICES,
   INTERVAL_DEFAULT,
@@ -15,10 +17,13 @@ import {
   joinElsewhere,
   loadSyncConfig,
   loadSyncInterval,
+  loadSyncKey,
   newSyncKey,
   parseSyncCode,
   peekRealm,
+  saveSyncConfig,
   saveSyncInterval,
+  setKeyStore,
   syncCode,
   syncOnce,
 } from './cloud';
@@ -479,10 +484,10 @@ describe('Vor dem Verbinden nachsehen', () => {
     expect(put.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
   });
 
-  it('ein neues Reich bekommt die Verbindung, das geöffnete bleibt unverbunden', () => {
+  it('ein neues Reich bekommt die Verbindung, das geöffnete bleibt unverbunden', async () => {
     openRealm('');
     const c = cfg();
-    const slug = joinElsewhere(c, { kind: 'neu', name: 'Arbeit' });
+    const slug = await joinElsewhere(c, { kind: 'neu', name: 'Arbeit' });
     expect(slug).toBe('arbeit');
     expect(loadSyncConfig()).toBeNull();
     const r = listRealms().find((x) => x.slug === slug)!;
@@ -536,5 +541,110 @@ describe('Abstand für den Abgleich im Hintergrund', () => {
       'Jede Stunde',
       'Einmal am Tag',
     ]);
+  });
+});
+
+describe('Sync-Schlüssel im sicheren Speicher (App)', () => {
+  const local = new Map<string, string>();
+  const secure = new Map<string, string>();
+  let broken = false;
+  const fake: KeyStore = {
+    get: async (r) => {
+      if (broken) throw new Error('kein Speicher');
+      return secure.get(r) ?? null;
+    },
+    set: async (r, k) => {
+      if (broken) throw new Error('kein Speicher');
+      secure.set(r, k);
+    },
+    delete: async (r) => {
+      if (broken) throw new Error('kein Speicher');
+      secure.delete(r);
+    },
+  };
+  const c = { server: SERVER, key: 'A'.repeat(43) };
+  const stored = () => JSON.parse(local.get(CONFIG_KEY) ?? 'null') as unknown;
+
+  beforeEach(() => {
+    local.clear();
+    secure.clear();
+    broken = false;
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => local.get(k) ?? null,
+      setItem: (k: string, v: string) => void local.set(k, v),
+      removeItem: (k: string) => void local.delete(k),
+    });
+    openRealm('');
+    setKeyStore(fake);
+  });
+  afterEach(() => {
+    setKeyStore(undefined);
+    vi.unstubAllGlobals();
+  });
+
+  it('der Schlüssel liegt im sicheren Speicher, im localStorage nur die Adresse', async () => {
+    await saveSyncConfig(c);
+    expect(secure.get('')).toBe(c.key);
+    expect(stored()).toEqual({ server: SERVER, secure: true });
+    expect(loadSyncConfig()).toEqual(c);
+  });
+
+  it('gilt sofort, auch bevor der Umzug durch ist', () => {
+    void saveSyncConfig(c);
+    expect(loadSyncConfig()).toEqual(c);
+  });
+
+  it('beim Start erst nach loadSyncKey verbunden', async () => {
+    await saveSyncConfig(c);
+    setKeyStore(fake); // Neustart: nichts mehr im Arbeitsspeicher
+    expect(loadSyncConfig()).toBeNull();
+    await loadSyncKey();
+    expect(loadSyncConfig()).toEqual(c);
+  });
+
+  it('ein Schlüssel im localStorage gilt weiter und bleibt dort', async () => {
+    local.set(CONFIG_KEY, JSON.stringify(c));
+    await loadSyncKey();
+    expect(secure.size).toBe(0);
+    expect(loadSyncConfig()).toEqual(c);
+  });
+
+  it('Trennen löscht auch im sicheren Speicher, selbst direkt nach dem Verbinden', async () => {
+    void saveSyncConfig(c);
+    await saveSyncConfig(null);
+    expect(secure.size).toBe(0);
+    expect(local.has(CONFIG_KEY)).toBe(false);
+    expect(loadSyncConfig()).toBeNull();
+  });
+
+  it('je Reich ein eigener Eintrag', async () => {
+    await saveSyncConfig(c, 'rabc');
+    expect(secure.get('rabc')).toBe(c.key);
+    expect(secure.has('')).toBe(false);
+    expect(loadSyncConfig()).toBeNull();
+  });
+
+  it('ohne erreichbaren Speicher bleibt es beim localStorage', async () => {
+    broken = true;
+    await saveSyncConfig(c);
+    expect(stored()).toEqual(c);
+    setKeyStore(fake);
+    await loadSyncKey();
+    expect(loadSyncConfig()).toEqual(c);
+  });
+
+  it('fehlt der Schlüssel im Speicher, ist das Reich getrennt', async () => {
+    local.set(CONFIG_KEY, JSON.stringify({ server: SERVER, secure: true }));
+    await loadSyncKey();
+    expect(loadSyncConfig()).toBeNull();
+    expect(local.has(CONFIG_KEY)).toBe(false);
+  });
+
+  it('ist der Speicher nur gerade nicht erreichbar, bleibt die Adresse stehen', async () => {
+    local.set(CONFIG_KEY, JSON.stringify({ server: SERVER, secure: true }));
+    broken = true;
+    await loadSyncKey();
+    expect(loadSyncConfig()).toBeNull();
+    expect(local.has(CONFIG_KEY)).toBe(true);
   });
 });

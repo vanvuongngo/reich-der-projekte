@@ -394,6 +394,10 @@ nur an eigene Geräte. Uhrenvergleich und Prüfung auf Zeitangaben aus der Zukun
 hier, verglichen wird mit der Uhr des Dienstes. **Trennen** beendet den Abgleich auf diesem Gerät,
 der Stand bleibt überall erhalten.
 
+In der Desktop-App liegt der Sync-Schlüssel im Schlüsselbund des Systems, im `localStorage` nur die
+Adresse des Dienstes. Im Browser und ohne Schlüsselbund bleibt der Schlüssel im `localStorage`;
+ein solcher Eintrag gilt weiter, bis man neu verbindet.
+
 Ist dein Zugang abgelaufen oder gesperrt, holt die App weiter Neues vom Dienst, legt aber nichts
 mehr ab. Deine Änderungen bleiben auf dem Gerät, und der Knopf zeigt einen roten Punkt.
 

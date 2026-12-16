@@ -225,7 +225,7 @@ export const Cloud = component$<{ state: RealmState }>(({ state }) => {
     const cfg = ui.pending!;
     if (t.kind === 'hier') return connect(cfg);
     ui.busy = true;
-    const slug = joinElsewhere(cfg, t);
+    const slug = await joinElsewhere(cfg, t);
     location.href = realmHref(slug);
   });
 

@@ -28,7 +28,13 @@ import {
   setCurrentRealm,
 } from '../lib/realms';
 import { cityFromHash, hashFor, isWorld, seaCities } from '../lib/world';
-import { INTERVAL_CHANGED, INTERVAL_KEY, loadSyncConfig, loadSyncInterval } from '../lib/cloud';
+import {
+  INTERVAL_CHANGED,
+  INTERVAL_KEY,
+  loadSyncConfig,
+  loadSyncInterval,
+  loadSyncKey,
+} from '../lib/cloud';
 import { futureMessage, futureStamp } from '../lib/merge';
 import { shouldStartTour } from '../lib/tour';
 import { Cloud } from './cloud';
@@ -144,10 +150,12 @@ export const Reich = component$(() => {
     });
     // Mit dem Abgleich-Dienst beim Start, beim Zurückkehren in die App, wenn das Netz wieder da ist
     // und im eingestellten Abstand, solange die App sichtbar ist (etwa für Änderungen der KI).
-    if (loadSyncConfig()) {
+    // In der App liegt der Sync-Schlüssel im sicheren Speicher: erst holen.
+    void loadSyncKey().then(() => {
+      if (!loadSyncConfig()) return;
       state.cloud.on = true;
       void cloudSync(state);
-    }
+    });
     const again = () => {
       if (state.cloud.on && document.visibilityState === 'visible') void cloudSync(state);
     };

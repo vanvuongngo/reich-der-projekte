@@ -1,17 +1,33 @@
+mod accounts;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
-    .plugin(tauri_plugin_process::init())
+  let builder = tauri::Builder::default();
+  // Neustart nach dem Selbst-Update, nur auf dem Desktop.
+  #[cfg(desktop)]
+  let builder = builder.plugin(tauri_plugin_process::init());
+  builder
     .plugin(tauri_plugin_opener::init())
-    .invoke_handler(tauri::generate_handler![token_get, token_set, token_delete])
+    .invoke_handler(tauri::generate_handler![
+      token_get,
+      token_set,
+      token_delete,
+      sync_key_get,
+      sync_key_set,
+      sync_key_delete,
+    ])
     .setup(|app| {
       // Der Updater braucht `plugins.updater` (Schlüssel und Adresse) in der Konfiguration.
       // scripts/tauri.mjs setzt sie nur, wenn TAURI_UPDATER_PUBKEY da ist (im Release-Build).
       // Lokale Builds ohne Schlüssel laufen ohne Updater, statt beim Start abzubrechen.
-      if app.config().plugins.0.contains_key("updater") {
-        app
-          .handle()
-          .plugin(tauri_plugin_updater::Builder::new().build())?;
+      // Auf dem Handy gibt es keinen Updater (Verteilung über Store bzw. APK).
+      #[cfg(desktop)]
+      {
+        if app.config().plugins.0.contains_key("updater") {
+          app
+            .handle()
+            .plugin(tauri_plugin_updater::Builder::new().build())?;
+        }
       }
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -118,10 +134,13 @@ fn enable_client_certificate(app: &mut tauri::App) -> tauri::Result<()> {
   })
 }
 
-/// Name, unter dem die Tokens im Schlüsselbund stehen; je Server ein Eintrag (Konto = Adresse).
+/// Name, unter dem Tokens und Sync-Schlüssel im Schlüsselbund stehen; je Eintrag ein Konto
+/// (`accounts.rs`).
+#[cfg(desktop)]
 const KEYRING_SERVICE: &str = "Reich der Projekte";
 
 /// Der Schlüsselbund kann blockieren (Entsperren, D-Bus), daher nicht im Hauptthread.
+#[cfg(desktop)]
 async fn keyring_call<T: Send + 'static>(
   f: impl FnOnce() -> keyring::Result<T> + Send + 'static,
 ) -> Result<T, String> {
@@ -131,12 +150,11 @@ async fn keyring_call<T: Send + 'static>(
     .map_err(|e| e.to_string())
 }
 
-/// Token für einen Server (z. B. `https://github.com`) aus dem Schlüsselbund, falls vorhanden.
-#[tauri::command]
-async fn token_get(origin: String) -> Result<Option<String>, String> {
+#[cfg(desktop)]
+async fn secret_get(account: String) -> Result<Option<String>, String> {
   keyring_call(move || {
-    match keyring::Entry::new(KEYRING_SERVICE, &origin)?.get_password() {
-      Ok(token) => Ok(Some(token)),
+    match keyring::Entry::new(KEYRING_SERVICE, &account)?.get_password() {
+      Ok(secret) => Ok(Some(secret)),
       Err(keyring::Error::NoEntry) => Ok(None),
       Err(e) => Err(e),
     }
@@ -144,18 +162,74 @@ async fn token_get(origin: String) -> Result<Option<String>, String> {
   .await
 }
 
-#[tauri::command]
-async fn token_set(origin: String, token: String) -> Result<(), String> {
-  keyring_call(move || keyring::Entry::new(KEYRING_SERVICE, &origin)?.set_password(&token)).await
+#[cfg(desktop)]
+async fn secret_set(account: String, secret: String) -> Result<(), String> {
+  keyring_call(move || keyring::Entry::new(KEYRING_SERVICE, &account)?.set_password(&secret)).await
 }
 
-#[tauri::command]
-async fn token_delete(origin: String) -> Result<(), String> {
+#[cfg(desktop)]
+async fn secret_delete(account: String) -> Result<(), String> {
   keyring_call(move || {
-    match keyring::Entry::new(KEYRING_SERVICE, &origin)?.delete_credential() {
+    match keyring::Entry::new(KEYRING_SERVICE, &account)?.delete_credential() {
       Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
       Err(e) => Err(e),
     }
   })
   .await
+}
+
+// Ohne Schlüsselbund (Handy): Die Befehle melden einen Fehler, die Seite speichert dann wie im
+// Browser (`src/lib/tokens.ts` verschlüsselt, `src/lib/cloud.ts` im localStorage).
+#[cfg(mobile)]
+const NO_KEYCHAIN: &str = "Kein Schlüsselbund auf diesem Gerät";
+
+#[cfg(mobile)]
+async fn secret_get(_account: String) -> Result<Option<String>, String> {
+  Err(NO_KEYCHAIN.into())
+}
+
+#[cfg(mobile)]
+async fn secret_set(_account: String, _secret: String) -> Result<(), String> {
+  Err(NO_KEYCHAIN.into())
+}
+
+#[cfg(mobile)]
+async fn secret_delete(_account: String) -> Result<(), String> {
+  Err(NO_KEYCHAIN.into())
+}
+
+// Die Seite nennt nur den Server bzw. das Reich, nie das Konto selbst: So kommt sie über die
+// Token-Befehle nicht an andere Einträge (etwa Sync-Schlüssel) und umgekehrt.
+
+/// Token für einen Server (z. B. `https://github.com`) aus dem Schlüsselbund, falls vorhanden.
+#[tauri::command]
+async fn token_get(origin: String) -> Result<Option<String>, String> {
+  secret_get(accounts::token_account(&origin)?).await
+}
+
+#[tauri::command]
+async fn token_set(origin: String, token: String) -> Result<(), String> {
+  secret_set(accounts::token_account(&origin)?, token).await
+}
+
+#[tauri::command]
+async fn token_delete(origin: String) -> Result<(), String> {
+  secret_delete(accounts::token_account(&origin)?).await
+}
+
+/// Sync-Schlüssel eines Reichs (interne Kennung, `''` für das erste) für den Abgleich-Dienst.
+#[tauri::command]
+async fn sync_key_get(realm: String) -> Result<Option<String>, String> {
+  secret_get(accounts::sync_key_account(&realm)?).await
+}
+
+#[tauri::command]
+async fn sync_key_set(realm: String, key: String) -> Result<(), String> {
+  accounts::check_sync_key(&key)?;
+  secret_set(accounts::sync_key_account(&realm)?, key).await
+}
+
+#[tauri::command]
+async fn sync_key_delete(realm: String) -> Result<(), String> {
+  secret_delete(accounts::sync_key_account(&realm)?).await
 }
