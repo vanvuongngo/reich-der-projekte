@@ -7,6 +7,7 @@ import {
   daysAgo,
   isStale,
   isoWeek,
+  isoWeekYear,
   level,
   milestonesBetween,
   progress,
@@ -85,6 +86,18 @@ describe('isoWeek', () => {
     ['2024-12-30', 1], // Montag gehört schon zur KW 1 von 2025
   ])('%s ist KW %i', (date, week) => {
     expect(isoWeek(new Date(`${date}T12:00:00`))).toBe(week);
+  });
+});
+
+describe('isoWeekYear', () => {
+  it.each([
+    ['2026-12-31', 2026],
+    ['2027-01-01', 2026], // KW 53 gehört noch zu 2026
+    ['2027-01-03', 2026],
+    ['2027-01-04', 2027],
+    ['2024-12-30', 2025], // KW 1 gehört schon zu 2025
+  ])('die Woche von %s gehört zu %i', (date, year) => {
+    expect(isoWeekYear(new Date(`${date}T12:00:00`))).toBe(year);
   });
 });
 

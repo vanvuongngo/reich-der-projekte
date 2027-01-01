@@ -7,7 +7,15 @@ import { RealmMenu } from './realm-menu';
 import { WindowControls } from './window-controls';
 import type { RealmState } from '../lib/actions';
 import { removeExamples } from '../lib/actions';
-import { CATS, DAY, MAX_FRONTS, isStale, isoWeek, milestonesBetween } from '../lib/game';
+import {
+  CATS,
+  DAY,
+  MAX_FRONTS,
+  isStale,
+  isoWeek,
+  isoWeekYear,
+  milestonesBetween,
+} from '../lib/game';
 
 /** `world`: auf der Inselkarte; die Zahlen gelten dann für alle Reiche zusammen. */
 export const TopBar = component$<{ state: RealmState; here: Here; world?: boolean }>(
@@ -41,7 +49,7 @@ export const TopBar = component$<{ state: RealmState; here: Here; world?: boolea
             <div class="sub">
               <RealmMenu here={here} />
               <span class="turn" title="Runde = Kalenderwoche">
-                Runde {isoWeek(d)} · {d.getFullYear()}
+                Runde {isoWeek(d)} · {isoWeekYear(d)}
               </span>
             </div>
           </div>

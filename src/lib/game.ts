@@ -54,10 +54,19 @@ export const daysAgo = (t: number, now = Date.now()) => Math.floor((now - (t || 
 export const isStale = (p: Project, now = Date.now()) =>
   p.status === 'aktiv' && now - (p.last || p.created || 0) > STALE_DAYS * DAY;
 
-export function isoWeek(d = new Date()) {
+/** Donnerstag derselben ISO-Woche: Er bestimmt, zu welchem Jahr die Woche gehört. */
+function isoThursday(d: Date) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const n = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - n);
+  return t;
+}
+
+/** Jahr, zu dem die ISO-Woche gehört. Weicht um Neujahr vom Kalenderjahr ab. */
+export const isoWeekYear = (d = new Date()) => isoThursday(d).getUTCFullYear();
+
+export function isoWeek(d = new Date()) {
+  const t = isoThursday(d);
   const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
   return Math.ceil(((t.getTime() - y.getTime()) / DAY + 1) / 7);
 }
